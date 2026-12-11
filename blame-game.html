@@ -3,9 +3,20 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 0.1.0 (Meilenstein M1)
+  VERSION: 0.2.0 (Meilenstein M2)
 
   CHANGELOG
+  0.2.0 – M2 Runden & Teams:
+    - 2–4 Teams mit je 3–5 Devs (Standard: Backend vs. Frontend, 3 gegen 3), per URL-Hash
+      einstellbar: #seed=123&teams=backend,qa,ai&size=4
+    - Team-Accessoires: Hoodie, Kopfhörer + Sneaker, Pager, Lupe, Krawatte, Roboter-Look
+    - Rundenablauf: Daily Standup (45 s), ein Schuss pro Zug, 3 s Rückzugszeit,
+      Zugende bei eigenem Schaden, Teams und Devs rotieren reihum
+    - /dev/null ist jetzt das echte Aus, Tote hinterlassen ein "CLOSED"-Ticket als Grabstein
+    - Deadline (Sudden Death): ab Runde X alle Nerven auf 1, /dev/null steigt jede Runde
+    - Siegbedingung + Postmortem-Entwurf (Root Cause, Meister Schaden, Selbstabschuss)
+    - HUD: Timer, Runde/Deadline, Team-Nervenbalken; Todes-Meldungen als Warteschlange
+    - Fix: Respawn aus M1-Sandbox entfernt
   0.1.0 – M1 Sandbox:
     - Seed-basierte Terrain-Generierung (Großraumbüro-Palette), Pixelmaske + Offscreen-Canvas
     - Zerstörbares Terrain: Explosionen stanzen Krater mit verbranntem Rand aus
@@ -41,7 +52,7 @@
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -59,6 +70,14 @@ const CONFIG = {
   CHARGE_TICKS: 75,            // ticks to full power
   WIND_ACCEL: 0.03,            // per wind unit, per tick
   START_NERVES: 100,
+  MATCH: {
+    teams: ['backend', 'frontend'],  // 2–4 keys from TEAMS
+    devsPerTeam: 3,                  // 3–5
+    turnTime: 45,                    // "Daily Standup" in seconds
+    retreatTime: 3,                  // seconds after the shot
+    deadlineRound: 8,                // "Deadline" (sudden death) starts after this many rounds
+    deadlineRise: 28,                // px /dev/null rises per round during the Deadline
+  },
   SCREENSHAKE: true,
   PARTICLES: true,
   MAX_PARTICLES: 600,
@@ -146,6 +165,8 @@ const QUIPS = {
   death: ['{n} hat den Build gebrochen.', '{n} wurde wegrationalisiert.', '{n} hat sich selbst deprecated.',
           '{n} ist jetzt "auf eigenen Wunsch" gegangen.', '{n} hat den Merge-Konflikt verloren.'],
   devnull: ['{n} wurde nach /dev/null umgeleitet.', '{n}: 0 Bytes geschrieben.', '{n} ist jetzt im Archiv.'],
+  timeout: ['{n}: "Lass uns das offline klären."', '{n} hat das Standup überzogen.', '{n}: "Können wir das parken?"'],
+  win:   ['Root Cause gefunden: die anderen.', 'Postmortem einstimmig beschlossen.', 'Blameless? Nicht heute.'],
   boom:  ['PUSHED!', 'CONFLICT!', 'MERGED!', 'REJECTED!', '--force', '403'],
 };
 
@@ -486,21 +507,23 @@ class Dev {
   aimVec() { return { x: Math.cos(this.aim) * this.facing, y: Math.sin(this.aim) }; }
 
   hurt(amount, source) {
-    if (this.dead || amount <= 0) return;
-    amount = Math.round(amount);
+    if (this.dead || amount <= 0) return 0;
+    amount = Math.min(Math.round(amount), Math.ceil(this.nerves));
     this.nerves = Math.max(0, this.nerves - amount);
+    GAME.onDevHurt(this, amount, source);
     GAME.floater(this.x, this.y - DEV_H - 18, '-' + amount, this.team.color);
     AUDIO.hurt();
     if (this.nerves <= 0) GAME.killDev(this, 'death');
     else if (source === 'fall') this.say(pick(QUIPS.fall));
     else if (source === 'self') this.say(pick(QUIPS.self));
     else this.say(pick(QUIPS.hit));
+    return amount;
   }
 
   launch(vx, vy, mode) { this.vx = vx; this.vy = vy; this.grounded = false; this.airMode = mode; this.spin = 0; this.fallStartY = this.y; }
 
   update(t, controls) {
-    if (this.dead) return;
+    if (this.dead) { this.updateGrave(t); return; }
     if (this.bubble && --this.bubble.ticks <= 0) this.bubble = null;
     this.displayNerves = lerp(this.displayNerves, this.nerves, 0.15);
 
@@ -512,6 +535,16 @@ class Dev {
     if (!this.grounded) this.airStep(t);
 
     if (this.y - 6 > t.devnullY) GAME.killDev(this, 'devnull');
+  }
+
+  // tombstone ("CLOSED" ticket) falls where the dev died
+  updateGrave(t) {
+    const gr = this.grave;
+    if (!gr) return;
+    if (t.solid(gr.x, gr.y + 1)) { gr.vy = 0; while (t.solid(gr.x, gr.y) && gr.y > 0) gr.y--; return; }
+    gr.vy = Math.min(gr.vy + CONFIG.GRAVITY, CONFIG.MAX_FALL);
+    for (let i = 0; i < Math.ceil(gr.vy); i++) { if (t.solid(gr.x, gr.y + 1)) break; gr.y++; }
+    if (gr.y > t.devnullY + 4) this.grave = null;
   }
 
   groundControl(t, c) {
@@ -598,30 +631,61 @@ class Dev {
   }
 
   draw(g, isActive) {
-    if (this.dead) return;
-    const x = Math.round(this.x), y = Math.round(this.y), f = this.facing, T = this.team;
+    if (this.dead) { this.drawGrave(g); return; }
+    const x = Math.round(this.x), y = Math.round(this.y), f = this.facing, T = this.team, acc = T.accessory;
     g.save();
     g.translate(x, y);
     if (this.airMode === 'flip') { g.translate(0, -9); g.rotate(-f * Math.min(this.spin, Math.PI * 2)); g.translate(0, 9); }
     g.scale(f, 1);
     const step = this.grounded && this.walkAnim ? (Math.floor(this.walkAnim) & 1) : 0;
-    // legs + sneakers
-    g.fillStyle = '#2b2f3a'; g.fillRect(-4, -5, 3, 4 - step); g.fillRect(1, -5, 3, 4 - (1 - step));
-    g.fillStyle = '#e8e8e8'; g.fillRect(-5, -1 - step, 4, 1); g.fillRect(1, -1 - (1 - step), 4, 1);
-    // hoodie
+    const skin = acc === 'robot' ? '#9aa6b2' : '#f0c8a0';
+    // legs + shoes
+    g.fillStyle = acc === 'robot' ? '#5d6773' : acc === 'tie' ? '#2a2a33' : '#2b2f3a';
+    g.fillRect(-4, -5, 3, 4 - step); g.fillRect(1, -5, 3, 4 - (1 - step));
+    g.fillStyle = acc === 'headphones' ? (step ? '#ffe14d' : '#3fe0e0') : acc === 'tie' ? '#111' : '#e8e8e8';
+    g.fillRect(-5, -1 - step, 4, 1); g.fillRect(1, -1 - (1 - step), 4, 1);
+    // torso in team colour
     g.fillStyle = T.color; g.fillRect(-5, -11, 10, 7);
-    g.fillStyle = T.dark; g.fillRect(-5, -6, 10, 1); g.fillRect(-1, -10, 1, 3);
+    g.fillStyle = T.dark; g.fillRect(-5, -6, 10, 1);
     // head
-    g.fillStyle = '#f0c8a0'; g.fillRect(-3, -17, 7, 6);
-    // hood (back + top)
-    g.fillStyle = T.dark; g.fillRect(-5, -18, 3, 7); g.fillRect(-4, -18, 8, 1);
-    // eyes + dark circles (Backend: "Augenringe")
-    g.fillStyle = '#7a5a8c'; g.fillRect(1, -13, 2, 1); g.fillRect(-1, -13, 1, 1);
+    g.fillStyle = skin; g.fillRect(-3, -17, 7, 6);
     g.fillStyle = '#111'; g.fillRect(2, -15, 1, 2); g.fillRect(0, -15, 1, 2);
+    switch (acc) {
+      case 'hoodie':      // hood + dark circles
+        g.fillStyle = T.dark; g.fillRect(-5, -18, 3, 7); g.fillRect(-4, -18, 8, 1); g.fillRect(-1, -10, 1, 3);
+        g.fillStyle = '#7a5a8c'; g.fillRect(1, -13, 2, 1); g.fillRect(-1, -13, 1, 1);
+        break;
+      case 'headphones':
+        g.fillStyle = '#5b2b4a'; g.fillRect(-3, -19, 7, 1); g.fillRect(-4, -18, 1, 2); g.fillRect(4, -18, 1, 2);
+        g.fillStyle = '#222'; g.fillRect(-4, -16, 2, 3);
+        g.fillStyle = '#e8b04a'; g.fillRect(-3, -18, 6, 1);  // hair
+        break;
+      case 'pager':
+        g.fillStyle = '#7a4b1a'; g.fillRect(-3, -18, 7, 2);  // beanie-ish hair
+        g.fillStyle = '#111'; g.fillRect(2, -7, 3, 2);
+        g.fillStyle = (GAME.tick >> 4) & 1 ? '#ff3b3b' : '#3bff6a'; g.fillRect(4, -7, 1, 1);
+        break;
+      case 'magnifier':
+        g.fillStyle = '#3a2a1a'; g.fillRect(-3, -18, 7, 2);
+        g.strokeStyle = '#ddd'; g.lineWidth = 1; g.strokeRect(5.5, -11.5, 4, 4);
+        g.fillStyle = 'rgba(160,220,255,0.6)'; g.fillRect(6, -11, 3, 3);
+        g.fillStyle = '#6b4a2a'; g.fillRect(4, -8, 2, 2);
+        break;
+      case 'tie':
+        g.fillStyle = '#eee'; g.fillRect(-1, -11, 3, 4);
+        g.fillStyle = '#b3122e'; g.fillRect(0, -11, 1, 6);
+        g.fillStyle = '#555'; g.fillRect(-3, -18, 7, 2);  // neat haircut
+        break;
+      case 'robot':
+        g.fillStyle = '#3fe0e0'; g.fillRect(-1, -15, 5, 2);   // visor
+        g.fillStyle = '#5d6773'; g.fillRect(0, -20, 1, 3);
+        g.fillStyle = (GAME.tick >> 3) & 1 ? '#ff3b3b' : '#ffd23f'; g.fillRect(-1, -21, 3, 1);
+        break;
+    }
     g.restore();
 
-    // launcher along aim (only while grounded & active)
-    if (isActive && this.grounded) {
+    // launcher along aim (only for the active dev who may still shoot)
+    if (isActive && this.grounded && GAME.canFire()) {
       const a = this.aimVec();
       g.save(); g.translate(x, y - 8); g.rotate(Math.atan2(a.y, a.x));
       g.fillStyle = '#3d4352'; g.fillRect(-4, -2, 16, 4);
@@ -629,6 +693,16 @@ class Dev {
       g.fillStyle = '#20232b'; g.fillRect(-1, 2, 3, 3);
       g.restore();
     }
+  }
+
+  drawGrave(g) {
+    const gr = this.grave; if (!gr) return;
+    const x = Math.round(gr.x), y = Math.round(gr.y);
+    g.fillStyle = '#000'; g.fillRect(x - 6, y - 15, 13, 15);
+    g.fillStyle = '#f2f2f2'; g.fillRect(x - 5, y - 14, 11, 13);
+    g.fillStyle = this.team.color; g.fillRect(x - 5, y - 14, 11, 3);
+    g.fillStyle = '#333'; g.fillRect(x - 3, y - 9, 7, 1); g.fillRect(x - 3, y - 7, 5, 1);
+    g.fillStyle = '#2bb24c'; g.fillRect(x - 3, y - 4, 7, 2);   // "CLOSED"
   }
 }
 
@@ -687,6 +761,7 @@ const WEAPONS = {
       const ox = dev.x + a.x * 14, oy = dev.y - 8 + a.y * 14;
       GAME.projectiles.push(new Projectile(this, dev, ox, oy, a.x * sp, a.y * sp));
       AUDIO.launch();
+      GAME.onFired();
     },
   },
 };
@@ -748,7 +823,10 @@ const UI = {
 
   // world-space overlays: name, nerves bar, bubbles, crosshair, power bar
   drawDevOverlay(g, d, isActive) {
-    if (d.dead) return;
+    if (d.dead) {
+      if (d.grave) this.text(g, 'RIP ' + d.name, d.grave.x, d.grave.y - 20, { size: 10, color: '#999', align: 'center' });
+      return;
+    }
     const x = Math.round(d.x), top = Math.round(d.y) - DEV_H;
     this.text(g, d.name, x, top - 18, { size: 11, color: d.team.color, align: 'center' });
     const bw = 34;
@@ -756,11 +834,11 @@ const UI = {
     g.fillStyle = '#3a1010'; g.fillRect(x - bw / 2, top - 12, bw, 3);
     g.fillStyle = d.nerves > 30 ? d.team.color : '#ff4040';
     g.fillRect(x - bw / 2, top - 12, Math.round(bw * clamp(d.displayNerves / CONFIG.START_NERVES, 0, 1)), 3);
-    if (isActive) {
+    if (isActive && GAME.state !== 'over') {
       g.fillStyle = '#fff'; const by = top - 34 + Math.sin(GAME.tick / 8) * 2;
       g.fillRect(x - 3, by, 7, 2); g.fillRect(x - 2, by + 2, 5, 1); g.fillRect(x - 1, by + 3, 3, 1);
     }
-    if (isActive && d.grounded) {
+    if (isActive && d.grounded && GAME.canFire()) {
       const a = d.aimVec(), cx = Math.round(d.x + a.x * 62), cy = Math.round(d.y - 8 + a.y * 62);
       g.strokeStyle = '#ff3b3b'; g.lineWidth = 2;
       g.beginPath(); g.arc(cx, cy, 6, 0, Math.PI * 2); g.stroke();
@@ -788,10 +866,12 @@ const UI = {
   },
 
   drawHUD(g) {
-    const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H;
-    // top-left: build info
-    this.panel(g, 10, 10, 360, 26);
-    this.text(g, `> blame-game v${VERSION}  M1-sandbox  seed:${GAME.seed}`, 20, 28, { size: 13, color: '#7dffa8', shadow: false });
+    const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H, M = GAME.match;
+    // top-left: build info + round
+    this.panel(g, 10, 10, 360, 44);
+    this.text(g, `> blame-game v${VERSION}  seed:${GAME.seed}`, 20, 28, { size: 13, color: '#7dffa8', shadow: false });
+    const dl = GAME.deadline ? 'DEADLINE! /dev/null steigt' : `Deadline in ${M.deadlineRound - GAME.round + 1} Runde(n)`;
+    this.text(g, `Runde ${GAME.round}  ·  ${dl}`, 20, 46, { size: 12, color: GAME.deadline ? '#ff6b6b' : '#aaa', shadow: false });
     // top-center: Klimaanlage (wind, active in M3)
     this.panel(g, W / 2 - 120, 10, 240, 26);
     const w = GAME.wind;
@@ -800,48 +880,97 @@ const UI = {
     this.panel(g, W - 110, 10, 100, 26);
     this.text(g, `${GAME.fps|0} fps`, W - 60, 28, { size: 13, align: 'center', color: '#888', shadow: false });
 
-    // bottom-left: active dev + weapon
+    // bottom-left: Daily Standup timer + active dev
     const d = GAME.activeDev();
-    if (d) {
-      this.panel(g, 10, H - 58, 300, 48);
-      this.text(g, `${d.name} [${d.team.name}]`, 20, H - 38, { size: 14, color: d.team.color, bold: true, shadow: false });
-      this.text(g, `Nerven: ${Math.max(0, Math.round(d.nerves))}   Waffe: ${GAME.weapon.name}`, 20, H - 19, { size: 13, color: '#ddd', shadow: false });
+    if (d && GAME.state !== 'over') {
+      const secs = Math.ceil(Math.max(0, GAME.timer) / CONFIG.TICK_HZ);
+      const retreat = GAME.state === 'retreat';
+      const urgent = !retreat && secs <= 5 && GAME.state === 'turn';
+      this.panel(g, 10, H - 58, 84, 48);
+      this.text(g, retreat ? 'RÜCKZUG' : 'STANDUP', 52, H - 42, { size: 10, align: 'center', color: '#aaa', shadow: false });
+      const frozen = GAME.state === 'flight' || GAME.state === 'settle';
+      this.text(g, frozen ? '--' : String(secs), 52, H - 17, { size: 24, align: 'center', bold: true, shadow: false,
+        color: urgent ? ((GAME.tick >> 3) & 1 ? '#ff4040' : '#fff') : retreat ? '#ffd23f' : '#fff' });
+      this.panel(g, 100, H - 58, 300, 48);
+      this.text(g, `${d.name} [${d.team.name}]`, 110, H - 38, { size: 14, color: d.team.color, bold: true, shadow: false });
+      this.text(g, `Nerven: ${Math.max(0, Math.round(d.nerves))}   Waffe: ${GAME.weapon.name}`, 110, H - 19, { size: 13, color: '#ddd', shadow: false });
     }
+    // bottom-center: team nerve bars
+    const teams = GAME.teams, bw = 200, rowH = 16, th = teams.length * rowH + 10;
+    const tx = W / 2 - bw / 2 - 60, ty = H - 10 - th;
+    this.panel(g, tx, ty, bw + 120, th);
+    teams.forEach((tm, i) => {
+      const tot = tm.devs.reduce((a, dv) => a + (dv.dead ? 0 : Math.max(0, dv.displayNerves)), 0);
+      const max = tm.devs.length * CONFIG.START_NERVES;
+      const yy = ty + 6 + i * rowH;
+      const isTurn = GAME.turnTeam === i && GAME.state !== 'over';
+      this.text(g, (isTurn ? '>' : ' ') + tm.def.name, tx + 6, yy + 11, { size: 11, color: tm.alive ? tm.def.color : '#666', shadow: false });
+      g.fillStyle = '#222'; g.fillRect(tx + 110, yy + 2, bw, 10);
+      g.fillStyle = tm.def.color; g.fillRect(tx + 110, yy + 2, Math.round(bw * clamp(tot / max, 0, 1)), 10);
+    });
     // help
     if (this.showHelp) {
       const lines = [
-        '←/→ laufen   Enter Sprung   Backspace Rückwärtssalto',
-        '↑/↓ zielen   Leertaste halten: Git Push aufladen, loslassen: feuern',
-        'Maus-Drag / Mausrand: freie Kamera   C: Kamera zurück',
-        'R: neue Map (neuer Seed)   P: Pause   H: Hilfe aus/an',
+        '←/→ laufen   Enter Sprung   Backspace Salto',
+        '↑/↓ zielen   Leertaste halten/loslassen: Git Push',
+        'Maus-Drag/-Rand: Kamera   C: Kamera zurück',
+        'R: neues Match   P: Pause   H: Hilfe aus/an',
       ];
-      this.panel(g, W - 520, H - 92, 510, 82);
-      lines.forEach((l, i) => this.text(g, l, W - 510, H - 72 + i * 18, { size: 12, color: '#c9d1d9', shadow: false }));
+      this.panel(g, W - 410, H - 92, 400, 82);
+      lines.forEach((l, i) => this.text(g, l, W - 398, H - 72 + i * 18, { size: 12, color: '#c9d1d9', shadow: false }));
     }
-    if (CAMERA.free) this.text(g, '[freie Kamera – C oder bewegen zum Zurückspringen]', W / 2, 58, { size: 12, align: 'center', color: '#ffd23f' });
+    if (CAMERA.free) this.text(g, '[freie Kamera – C oder bewegen zum Zurückspringen]', W / 2, 66, { size: 12, align: 'center', color: '#ffd23f' });
 
     // terminal-style announcement
     const an = GAME.announce;
-    if (an) {
+    if (an && GAME.state !== 'over') {
       const shown = an.text.slice(0, Math.floor(an.t / 2));
       const cursor = (GAME.tick >> 4) & 1 ? '█' : ' ';
-      this.panel(g, W / 2 - 230, 70, 460, an.sub ? 52 : 32, 0.85);
-      this.text(g, '> ' + shown + (shown.length < an.text.length ? cursor : ''), W / 2 - 218, 91, { size: 15, color: '#7dffa8', shadow: false });
-      if (an.sub && shown.length === an.text.length) this.text(g, an.sub, W / 2 - 218, 111, { size: 13, color: '#bbb', shadow: false });
+      this.panel(g, W / 2 - 250, 76, 500, an.sub ? 52 : 32, 0.85);
+      this.text(g, '> ' + shown + (shown.length < an.text.length ? cursor : ''), W / 2 - 238, 97, { size: 15, color: '#7dffa8', shadow: false });
+      if (an.sub && shown.length === an.text.length) this.text(g, an.sub, W / 2 - 238, 117, { size: 13, color: '#bbb', shadow: false });
     }
-    // death / info banner
-    const b = GAME.banner;
-    if (b) {
-      g.globalAlpha = clamp(b.ticks / 30, 0, 1);
-      this.panel(g, W / 2 - 300, H / 2 - 60, 600, 40, 0.85);
-      this.text(g, b.text, W / 2, H / 2 - 34, { size: 16, align: 'center', color: '#ff8a8a', bold: true, shadow: false });
+    // death / info banner (queue)
+    const b = GAME.banners[0];
+    if (b && GAME.state !== 'over') {
+      g.globalAlpha = clamp(b.ticks / 20, 0, 1);
+      this.panel(g, W / 2 - 320, H / 2 - 80, 640, 40, 0.85);
+      this.text(g, b.text, W / 2, H / 2 - 54, { size: 16, align: 'center', color: b.color || '#ff8a8a', bold: true, shadow: false });
       g.globalAlpha = 1;
     }
+    if (GAME.state === 'over') this.drawPostmortem(g);
     if (GAME.paused) {
       g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(0, 0, W, H);
       this.text(g, '|| PAUSE – "Bin kurz im Meeting"', W / 2, H / 2, { size: 22, align: 'center', color: '#fff', bold: true });
       this.text(g, 'P zum Fortsetzen', W / 2, H / 2 + 28, { size: 14, align: 'center', color: '#aaa' });
     }
+  },
+
+  // M2 draft of the victory screen (full version in M5)
+  drawPostmortem(g) {
+    const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H, r = GAME.result;
+    if (!r) return;
+    const pw = 620, ph = r.mvp && r.selfie ? 262 : 238, px = W / 2 - pw / 2, py = H / 2 - ph / 2 + 10;
+    g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(0, 0, W, H);
+    this.panel(g, px, py, pw, ph, 0.95);
+    let y = py + 34;
+    const line = (s, color = '#ddd', size = 14, bold = false) => { this.text(g, s, px + 24, y, { size, color, bold, shadow: false }); y += size + 10; };
+    line('POSTMORTEM-BERICHT  (Entwurf)', '#7dffa8', 18, true);
+    line('Incident: Produktion down. Dauer: ' + GAME.round + ' Runde(n).', '#aaa', 13);
+    y += 4;
+    if (r.winner) {
+      line(`Verfasser:   Team ${r.winner.def.name}`, r.winner.def.color, 15, true);
+      line(`Root Cause:  ${r.losers.map(t => t.def.name).join(', ')}`, '#ff8a8a', 15, true);
+    } else {
+      line('Verfasser:   niemand. Alle sind raus.', '#ffd23f', 15, true);
+      line('Root Cause:  alle. Wie immer.', '#ff8a8a', 15, true);
+    }
+    y += 4;
+    if (r.mvp) line(`Meister Schaden: ${r.mvp.name} (${r.mvp.stats.dmg} Nerven)`);
+    if (r.selfie) line(`Peinlichster Selbstabschuss: ${r.selfie.name} (${r.selfie.stats.self})`);
+    line('Fazit: ' + r.quote, '#bbb', 13);
+    y += 6;
+    line('[Enter] Rematch, gleiche Map   [R] neues Match', '#7dffa8', 13);
   },
 };
 
@@ -854,40 +983,67 @@ const MENUS = { /* placeholder */ };
    GAME STATE
    ===================================================================== */
 const GAME = {
-  seed: 0, theme: THEMES.office, terrain: null,
-  devs: [], projectiles: [], particles: [], floaters: [],
-  activeIndex: 0, weapon: WEAPONS.gitpush,
+  seed: 0, theme: THEMES.office, terrain: null, match: null,
+  devs: [], teams: [], projectiles: [], particles: [], floaters: [],
+  active: null, turnTeam: -1, weapon: WEAPONS.gitpush,
   charging: false, power: 0, wind: 0,
+  // turn state machine: 'turn' -> (fire) 'flight' -> 'retreat' -> 'settle' -> next 'turn' ... 'over'
+  state: 'turn', timer: 0, fired: false, turnHurt: false, settleTicks: 0,
+  round: 1, deadline: false, result: null,
   tick: 0, fps: 60, paused: false,
-  announce: null, banner: null, respawnTimer: 0,
+  announce: null, banners: [],
 
-  activeDev() { return this.devs[this.activeIndex]; },
+  activeDev() { return this.active; },
+  canFire() { return this.state === 'turn' && !this.fired && this.active && !this.active.dead; },
 
-  newMap(seed) {
+  newMatch(seed, match = this.match) {
+    this.match = match;
     this.seed = seed >>> 0;
     const saved = Storage.load(); saved.lastSeed = this.seed; Storage.save(saved);
-    try { history.replaceState(null, '', '#seed=' + this.seed); } catch (e) { /* file:// may refuse */ }
+    try {
+      const h = `#seed=${this.seed}&teams=${match.teams.join(',')}&size=${match.devsPerTeam}`;
+      history.replaceState(null, '', h);
+    } catch (e) { /* file:// may refuse */ }
     if (!this.terrain) this.terrain = new Terrain(CONFIG.WORLD_W, CONFIG.WORLD_H);
     this.terrain.generate(this.seed, this.theme);
-    this.projectiles = []; this.particles = []; this.floaters = [];
+    this.terrain.devnullY = this.terrain.h - CONFIG.DEVNULL_OFFSET;
+    this.projectiles = []; this.particles = []; this.floaters = []; this.banners = [];
     this.charging = false; this.power = 0; AUDIO.chargeStop();
-    const team = TEAMS.backend;
-    this.devs = [new Dev(team.devs[0], 'backend', 0, 0)];
-    this.spawnDev(this.devs[0], mulberry32(this.seed ^ 0xBEEF));
-    this.activeIndex = 0;
-    CAMERA.follow(); CAMERA.snapTo(this.devs[0].x, this.devs[0].y);
-    this.announce = { text: 'git checkout turn/backend', sub: "Switched to branch 'turn/backend'", t: 0, ticks: 260 };
+    this.state = 'turn'; this.active = null;
+    this.round = 1; this.roundTurns = 0; this.roundSize = 0; this.deadline = false; this.result = null; this.paused = false;
+
+    // teams + devs, spawned with spacing (seeded)
+    const rnd = mulberry32(this.seed ^ 0xBEEF);
+    this.devs = []; this.teams = [];
+    for (const key of match.teams) {
+      const def = TEAMS[key];
+      const tm = { key, def, devs: [], next: 0, alive: true };
+      for (let i = 0; i < match.devsPerTeam; i++) {
+        const d = new Dev(def.devs[i % def.devs.length], key, 0, 0);
+        d.stats = { dmg: 0, self: 0 };
+        tm.devs.push(d);
+      }
+      this.teams.push(tm);
+    }
+    // interleave spawns so teams are mixed across the map
+    for (let i = 0; i < match.devsPerTeam; i++) for (const tm of this.teams) {
+      const d = tm.devs[i]; this.spawnDev(d, rnd); d.facing = d.x < this.terrain.w / 2 ? 1 : -1; this.devs.push(d);
+    }
+    this.turnTeam = Math.floor(rnd() * this.teams.length) - 1;
+    this.nextTurn(true);
+    CAMERA.snapTo(this.active.x, this.active.y);
   },
 
   spawnDev(d, rnd = Math.random) {
     const t = this.terrain;
-    for (let tries = 0; tries < 400; tries++) {
-      const x = Math.round(t.w * (0.2 + rnd() * 0.6));
-      // first ground with 24px of air above
+    for (let tries = 0; tries < 600; tries++) {
+      const x = Math.round(t.w * (0.1 + rnd() * 0.8));
       let y = 0;
       while (y < t.h && !t.solid(x, y)) y++;
-      if (y >= t.devnullY - 20) continue;
+      if (y >= t.devnullY - 30) continue;
       if (PHYSICS.bodyHits(t, x, y) || PHYSICS.bodyHits(t, x, y - 6)) continue;
+      const minDist = tries < 400 ? 90 : 30;
+      if (this.devs.some(o => o !== d && Math.hypot(o.x - x, o.y - y) < minDist)) continue;
       d.x = x; d.y = y; d.vx = d.vy = 0; d.grounded = true; d.airMode = null;
       d.dead = false; d.nerves = d.displayNerves = CONFIG.START_NERVES;
       return;
@@ -895,14 +1051,107 @@ const GAME = {
     d.x = t.w / 2; d.y = 0; d.grounded = false; d.dead = false;
   },
 
+  // ---- turn flow ----
+  nextTurn(first = false) {
+    if (this.checkWin()) return;
+    const n = this.teams.length;
+    let idx = this.turnTeam;
+    // a round = every living team had one turn
+    if (!first && ++this.roundTurns >= this.roundSize) this.newRound();
+    if (first || this.roundTurns === 0) this.roundSize = this.teams.filter(t => t.alive).length;
+    for (let k = 0; k < n; k++) {
+      idx = (idx + 1) % n;
+      if (this.teams[idx].alive) break;
+    }
+    if (this.state === 'over') return;   // newRound may end the match (Deadline flood)
+    this.turnTeam = idx;
+    const tm = this.teams[idx];
+    // next living dev of this team (round-robin)
+    let dev = null;
+    for (let k = 0; k < tm.devs.length; k++) {
+      const c = tm.devs[(tm.next + k) % tm.devs.length];
+      if (!c.dead) { dev = c; tm.next = (tm.next + k + 1) % tm.devs.length; break; }
+    }
+    this.active = dev;
+    this.state = 'turn'; this.fired = false; this.turnHurt = false;
+    this.timer = this.match.turnTime * CONFIG.TICK_HZ;
+    this.charging = false; AUDIO.chargeStop();
+    CAMERA.follow();
+    this.announce = { text: `git checkout turn/${tm.key}`, sub: `Switched to branch 'turn/${tm.key}' – ${dev.name} ist dran`, t: 0, ticks: 200 };
+  },
+
+  newRound() {
+    this.round++; this.roundTurns = 0;
+    const M = this.match;
+    if (this.round > M.deadlineRound) {
+      if (!this.deadline) {
+        this.deadline = true;
+        for (const d of this.devs) if (!d.dead) { d.nerves = 1; }
+        this.banner('DEADLINE! Alle Nerven auf 1. /dev/null steigt.', '#ff6b6b');
+        this.shake(10);
+      }
+      this.terrain.devnullY = Math.max(120, this.terrain.devnullY - M.deadlineRise);
+      for (const d of this.devs) if (!d.dead && d.y - 6 > this.terrain.devnullY) this.killDev(d, 'devnull');
+      this.refreshTeams();
+      this.checkWin();
+    }
+  },
+
+  onFired() { this.fired = true; this.state = 'flight'; },
+
+  onDevHurt(d, amount, source) {
+    // stats
+    if (this.lastAttacker && source !== 'fall') {
+      if (this.lastAttacker === d) d.stats.self += amount;
+      else this.lastAttacker.stats.dmg += amount;
+    }
+    // damage to the active dev ends the turn (Worms rule)
+    if (d === this.active) {
+      this.turnHurt = true;
+      if (this.state === 'turn' || this.state === 'retreat') this.endTurn();
+    }
+  },
+
+  endTurn() {
+    if (this.state === 'settle' || this.state === 'over') return;
+    this.charging = false; AUDIO.chargeStop();
+    this.state = 'settle'; this.settleTicks = 0;
+  },
+
+  refreshTeams() { for (const tm of this.teams) tm.alive = tm.devs.some(d => !d.dead); },
+
+  checkWin() {
+    if (this.state === 'over') return true;
+    this.refreshTeams();
+    const alive = this.teams.filter(t => t.alive);
+    if (alive.length > 1) return false;
+    const winner = alive[0] || null;
+    let mvp = null, selfie = null;
+    for (const d of this.devs) {
+      if (d.stats.dmg > 0 && (!mvp || d.stats.dmg > mvp.stats.dmg)) mvp = d;
+      if (d.stats.self > 0 && (!selfie || d.stats.self > selfie.stats.self)) selfie = d;
+    }
+    this.result = { winner, losers: this.teams.filter(t => t !== winner), mvp, selfie, quote: pick(QUIPS.win) };
+    this.state = 'over'; this.active = winner ? winner.devs.find(d => !d.dead) : null;
+    this.charging = false; AUDIO.chargeStop();
+    if (winner) for (const d of winner.devs) if (!d.dead) d.say(pick(['Nicht meine Schuld!', 'Ich schreib das Postmortem.', 'Ship it!']), 400);
+    AUDIO.tone(523, 0.15, 'square', 0.1); setTimeout(() => AUDIO.tone(659, 0.15, 'square', 0.1), 150); setTimeout(() => AUDIO.tone(784, 0.3, 'square', 0.1), 300);
+    return true;
+  },
+
+  banner(text, color) { this.banners.push({ text, color, ticks: 150 }); },
+
   killDev(d, cause) {
     if (d.dead) return;
-    d.dead = true; d.nerves = 0;
+    d.dead = true; d.nerves = 0; d.bubble = null;
+    d.grave = cause === 'devnull' ? null : { x: Math.round(d.x), y: Math.round(d.y), vy: 0 };
     const list = cause === 'devnull' ? QUIPS.devnull : QUIPS.death;
-    this.banner = { text: pick(list).replace('{n}', d.name), ticks: 170 };
+    this.banner(pick(list).replace('{n}', d.name));
     if (cause === 'devnull') this.devnullSplash(d.x); else this.explodeFx(d.x, d.y - 8, 14, true);
-    this.respawnTimer = 170;   // M1 sandbox only: respawn instead of game over
-    this.charging = false; AUDIO.chargeStop();
+    if (d === this.active) this.turnHurt = true;
+    this.refreshTeams();
+    const lastTeamStanding = this.teams.filter(t => t.alive).length <= 1;
+    if ((d === this.active || lastTeamStanding) && (this.state === 'turn' || this.state === 'retreat')) this.endTurn();
   },
 
   shake(a) { if (CONFIG.SCREENSHAKE) CAMERA.shakeAmt = Math.min(18, CAMERA.shakeAmt + a); },
@@ -928,7 +1177,6 @@ const GAME = {
 
   explode(x, y, r, dmg, knock, owner) {
     const t = this.terrain;
-    // debris sampled from the terrain before it is gone
     for (let i = 0; i < 28; i++) {
       const a = Math.random() * Math.PI * 2, rr = Math.random() * r;
       const c = t.colorAt(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
@@ -942,6 +1190,7 @@ const GAME = {
     AUDIO.explosion(r);
     if (Math.random() < 0.6) this.floater(x, y - r * 0.6, pick(QUIPS.boom), '#ffd23f', 16);
 
+    this.lastAttacker = owner || null;
     for (const d of this.devs) {
       if (d.dead) continue;
       const c = d.center(), dx = c.x - x, dy = c.y - y, dist = Math.hypot(dx, dy);
@@ -952,6 +1201,7 @@ const GAME = {
       d.launch(nx * knock * k, Math.min(ny * knock * k, 0) - knock * k * 0.6, 'knock');
       d.hurt(dmg * (0.35 + 0.65 * k), d === owner ? 'self' : 'hit');
     }
+    this.lastAttacker = null;
   },
 
   devnullSplash(x) {
@@ -962,20 +1212,26 @@ const GAME = {
     AUDIO.splash();
   },
 
+  allSettled() {
+    if (this.projectiles.length) return false;
+    return this.devs.every(d => d.dead ? !d.grave || d.grave.vy === 0 : d.grounded);
+  },
+
   update() {
-    if (INPUT.wasPressed('KeyP')) { this.paused = !this.paused; if (this.paused) { this.charging = false; AUDIO.chargeStop(); } }
+    if (INPUT.wasPressed('KeyP') && this.state !== 'over') { this.paused = !this.paused; if (this.paused) { this.charging = false; AUDIO.chargeStop(); } }
     if (INPUT.wasPressed('KeyH')) UI.showHelp = !UI.showHelp;
     if (this.paused) return;
     this.tick++;
-    if (INPUT.wasPressed('KeyR')) { this.newMap((Math.random() * 1e9) | 0); return; }
+    if (INPUT.wasPressed('KeyR')) { this.newMatch((Math.random() * 1e9) | 0); return; }
+    if (this.state === 'over' && (INPUT.wasPressed('Enter') || INPUT.wasPressed('NumpadEnter'))) { this.newMatch(this.seed); return; }
     if (INPUT.wasPressed('KeyC')) CAMERA.follow();
 
-    const t = this.terrain, d = this.activeDev();
-    const busy = this.projectiles.length > 0;
+    const t = this.terrain, d = this.active;
 
     // ---- controls of the active dev ----
     let controls = null;
-    if (d && !d.dead) {
+    const canMove = (this.state === 'turn' || this.state === 'retreat') && d && !d.dead;
+    if (canMove) {
       controls = {
         left: INPUT.isDown('ArrowLeft'), right: INPUT.isDown('ArrowRight'),
         jump: INPUT.wasPressed('Enter') || INPUT.wasPressed('NumpadEnter'),
@@ -983,19 +1239,18 @@ const GAME = {
         charging: this.charging,
       };
       if (controls.left || controls.right || controls.jump || controls.flip) CAMERA.follow();
-      if (d.grounded) {
+      if (d.grounded && this.canFire()) {
         if (INPUT.isDown('ArrowUp')) d.aim = Math.max(-Math.PI / 2, d.aim - CONFIG.AIM_SPEED);
         if (INPUT.isDown('ArrowDown')) d.aim = Math.min(Math.PI / 2, d.aim + CONFIG.AIM_SPEED);
       }
-      // charge & fire
       const w = this.weapon;
-      if (!busy && d.grounded && INPUT.wasPressed('Space')) { this.charging = true; this.power = 0; AUDIO.chargeStart(); CAMERA.follow(); }
+      if (this.canFire() && d.grounded && INPUT.wasPressed('Space')) { this.charging = true; this.power = 0; AUDIO.chargeStart(); CAMERA.follow(); }
       if (this.charging) {
         this.power = Math.min(1, this.power + 1 / CONFIG.CHARGE_TICKS);
         AUDIO.chargeUpdate(this.power);
         if (!INPUT.isDown('Space') || this.power >= 1 || !d.grounded) {
           this.charging = false; AUDIO.chargeStop();
-          if (d.grounded) w.fire(d, this.power);
+          if (d.grounded && this.canFire()) w.fire(d, this.power);
         }
       }
     }
@@ -1003,6 +1258,30 @@ const GAME = {
     for (const dev of this.devs) dev.update(t, dev === d ? controls : null);
     for (const p of this.projectiles) p.update(t);
     this.projectiles = this.projectiles.filter(p => !p.dead);
+
+    // ---- turn state machine ----
+    switch (this.state) {
+      case 'turn':
+        if (!this.charging) this.timer--;
+        if (this.timer <= 0) {
+          if (d && !d.dead) d.say(pick(QUIPS.timeout).replace('{n}', d.name).replace(/^.*?: /, ''));
+          this.endTurn();
+        }
+        break;
+      case 'flight':
+        if (!this.projectiles.length) {
+          if (this.turnHurt || !d || d.dead) this.endTurn();
+          else { this.state = 'retreat'; this.timer = this.match.retreatTime * CONFIG.TICK_HZ; }
+        }
+        break;
+      case 'retreat':
+        if (--this.timer <= 0) this.endTurn();
+        break;
+      case 'settle':
+        this.settleTicks++;
+        if ((this.allSettled() && this.settleTicks > 45) || this.settleTicks > 360) this.nextTurn();
+        break;
+    }
 
     // particles
     for (const p of this.particles) {
@@ -1019,11 +1298,7 @@ const GAME = {
     if (this.flash && --this.flash.ticks <= 0) this.flash = null;
 
     if (this.announce) { this.announce.t++; if (this.announce.t % 2 === 0 && this.announce.t / 2 <= this.announce.text.length) AUDIO.blip(0.8); if (--this.announce.ticks <= 0) this.announce = null; }
-    if (this.banner && --this.banner.ticks <= 0) this.banner = null;
-    if (this.respawnTimer > 0 && --this.respawnTimer === 0) {
-      for (const dev of this.devs) if (dev.dead) { this.spawnDev(dev); dev.say('Bin wieder da. Was hab ich verpasst?'); }
-      CAMERA.follow();
-    }
+    if (this.banners.length && --this.banners[0].ticks <= 0) this.banners.shift();
 
     // camera target: projectile first, else active dev
     const target = this.projectiles[0] || (d && !d.dead ? d.center() : null);
@@ -1151,9 +1426,15 @@ function frame(now) {
 }
 
 (function boot() {
-  const m = /seed=(\d+)/.exec(location.hash);
-  const seed = m ? parseInt(m[1], 10) : (Math.random() * 1e9) | 0;
-  GAME.newMap(seed);
+  // URL hash: #seed=123&teams=backend,frontend,qa&size=4  (menu comes in M5)
+  const params = new URLSearchParams(location.hash.slice(1));
+  const seed = /^\d+$/.test(params.get('seed') || '') ? parseInt(params.get('seed'), 10) : (Math.random() * 1e9) | 0;
+  const match = { ...CONFIG.MATCH };
+  const teams = (params.get('teams') || '').split(',').filter(k => TEAMS[k]);
+  if (teams.length >= 2) match.teams = [...new Set(teams)].slice(0, 4);
+  const size = parseInt(params.get('size'), 10);
+  if (size >= 1 && size <= 5) match.devsPerTeam = size;
+  GAME.newMatch(seed, match);
   canvas.focus();
   window.BlameGame = { GAME, CONFIG, WEAPONS, TEAMS, THEMES, QUIPS, CAMERA, INPUT };  // debug handle
   requestAnimationFrame(frame);
