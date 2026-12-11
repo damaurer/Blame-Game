@@ -3,9 +3,20 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 0.2.0 (Meilenstein M2)
+  VERSION: 0.3.0 (Meilenstein M3)
 
   CHANGELOG
+  0.3.0 – M3 Waffen & Gelände:
+    - Alle 22 Waffen/Werkzeuge der IT-Edition, datengetrieben in WEAPONS (Munition pro Team,
+      Ammo-Modus standard / infinite / crates)
+    - Waffenmenü als Raster: Tab oder Rechtsklick, Auswahl per Maus oder Pfeiltasten + Enter
+    - Zünder 1–5 s (Tasten 1–5), Zielwahl per Mausklick, Workaround-Träger mit ↑/↓ drehbar
+    - Klimaanlage (Wind) wechselt jeden Zug und wirkt auf Git Push, Bomben, Feuer, Rauch
+    - Jira-Tickets (Waffe, Kaffeepause +25, Utility) fallen am Fallschirm vom Himmel
+    - Legacy-Code-Minen (kurzer Zünder, manchmal Blindgänger), Server-Racks explodieren + brennen
+    - Feuer (Flamewar) brennt, verteilt sich, rutscht und frisst sich ins Terrain
+    - Rubber Duck, Reorg-Erdbeben, LAN-Kabel (Seil), Kaffee-Boost (Jetpack), Deep Dive, Grep
+    - Neue Synth-Sounds (Chor "sudo", Quietscheente, Schrot, Pfeifen, Ticket-Jingle)
   0.2.0 – M2 Runden & Teams:
     - 2–4 Teams mit je 3–5 Devs (Standard: Backend vs. Frontend, 3 gegen 3), per URL-Hash
       einstellbar: #seed=123&teams=backend,qa,ai&size=4
@@ -52,7 +63,7 @@
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -68,7 +79,7 @@ const CONFIG = {
   FALL_DMG_FACTOR: 7,
   AIM_SPEED: 1.4 * Math.PI / 180,
   CHARGE_TICKS: 75,            // ticks to full power
-  WIND_ACCEL: 0.03,            // per wind unit, per tick
+  WIND_ACCEL: 0.05,            // per wind unit (wind is -1..1), per tick
   START_NERVES: 100,
   MATCH: {
     teams: ['backend', 'frontend'],  // 2–4 keys from TEAMS
@@ -77,6 +88,11 @@ const CONFIG = {
     retreatTime: 3,                  // seconds after the shot
     deadlineRound: 8,                // "Deadline" (sudden death) starts after this many rounds
     deadlineRise: 28,                // px /dev/null rises per round during the Deadline
+    ammo: 'standard',                // 'standard' | 'infinite' | 'crates'
+    mines: 5, barrels: 4,            // Legacy-Code mines and Server-Racks on the map
+    crateChance: 0.45,               // chance of a Jira-Ticket per turn
+    windMax: 1,                      // max Klimaanlage strength (-1..1)
+    ai: {},                          // teamKey -> 'intern' | 'senior' | 'staff' (M4)
   },
   SCREENSHAKE: true,
   PARTICLES: true,
@@ -167,6 +183,10 @@ const QUIPS = {
   devnull: ['{n} wurde nach /dev/null umgeleitet.', '{n}: 0 Bytes geschrieben.', '{n} ist jetzt im Archiv.'],
   timeout: ['{n}: "Lass uns das offline klären."', '{n} hat das Standup überzogen.', '{n}: "Können wir das parken?"'],
   win:   ['Root Cause gefunden: die anderen.', 'Postmortem einstimmig beschlossen.', 'Blameless? Nicht heute.'],
+  fire:  ['Heiß! Wie das Prod-System!', 'Es brennt! Wer hat Feuer gelegt?', 'This is fine.'],
+  coffee: ['Endlich Koffein.', 'Kaffeepause! Bin kurz weg.', 'Direkt von der Deprecated Farm.'],
+  crate: ['Neues Ticket im Backlog!', 'Jira hat ein Ticket fallen lassen.', 'Ticket ohne Beschreibung eingegangen.'],
+  refactor: ['{n} hat sich wegrefactored.', '{n}: "Ich schreib das kurz neu." Letzte Worte.'],
   boom:  ['PUSHED!', 'CONFLICT!', 'MERGED!', 'REJECTED!', '--force', '403'],
 };
 
@@ -225,6 +245,36 @@ const AUDIO = {
   land()    { this.noise(0.08, 0.15, 600, 100); },
   hurt()    { this.tone(400, 0.18, 'sawtooth', 0.08, 140); },
   splash()  { for (let i = 0; i < 4; i++) setTimeout(() => this.tone(800 + Math.random() * 800, 0.06, 'square', 0.05), i * 50); },
+  tick()    { this.tone(1400, 0.03, 'square', 0.04); },
+  throw()   { this.noise(0.12, 0.12, 2000, 600); },
+  shot()    { this.noise(0.25, 0.5, 5000, 300); this.tone(140, 0.12, 'square', 0.12, 60); },
+  thwack(hit) { this.noise(0.1, hit ? 0.5 : 0.2, 1200, 200); if (hit) this.tone(220, 0.15, 'square', 0.1, 90); },
+  quack()   { this.tone(700, 0.12, 'sawtooth', 0.08, 380); setTimeout(() => this.tone(620, 0.1, 'sawtooth', 0.07, 340), 120); },
+  whistle() { this.tone(1800, 1.0, 'sine', 0.08, 500); },
+  rumble()  { this.noise(3.5, 0.4, 200, 40); },
+  beep()    { this.tone(1200, 0.05, 'square', 0.05); },
+  teleport(){ this.tone(300, 0.3, 'sine', 0.12, 1600); },
+  pickup()  { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this.tone(f, 0.09, 'square', 0.07), i * 60)); },
+  turnJingle() { [392, 523].forEach((f, i) => setTimeout(() => this.tone(f, 0.08, 'triangle', 0.08), i * 90)); },
+  victory() { [523, 659, 784, 1046, 784, 1046].forEach((f, i) => setTimeout(() => this.tone(f, 0.16, 'square', 0.08), i * 140)); },
+  // "sudo" choir: a few detuned voices through vowel formants
+  choir() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.noise(0.15, 0.15, 6000, 3000);   // "s"
+    for (const f of [261.6, 329.6, 392, 523.2]) {
+      for (const det of [-4, 4]) {
+        const o = this.ctx.createOscillator(), g = this.ctx.createGain(), f1 = this.ctx.createBiquadFilter(), f2 = this.ctx.createBiquadFilter();
+        o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = det;
+        const lfo = this.ctx.createOscillator(), lg = this.ctx.createGain(); lfo.frequency.value = 5; lg.gain.value = 6; lfo.connect(lg); lg.connect(o.detune); lfo.start(t); lfo.stop(t + 1.4);
+        f1.type = 'bandpass'; f1.Q.value = 6; f1.frequency.setValueAtTime(320, t + 0.12); f1.frequency.setValueAtTime(450, t + 0.6);   // "u" -> "o"
+        f2.type = 'bandpass'; f2.Q.value = 6; f2.frequency.setValueAtTime(800, t + 0.12); f2.frequency.setValueAtTime(900, t + 0.6);
+        g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.05, t + 0.2); g.gain.setValueAtTime(0.05, t + 0.5);
+        g.gain.linearRampToValueAtTime(0.015, t + 0.58); g.gain.linearRampToValueAtTime(0.06, t + 0.7); g.gain.exponentialRampToValueAtTime(0.001, t + 1.35);
+        o.connect(f1); o.connect(f2); f1.connect(g); f2.connect(g); g.connect(this.master); o.start(t + 0.1); o.stop(t + 1.4);
+      }
+    }
+  },
   blip(p = 1) { this.tone(600 * p + Math.random() * 120, 0.04, 'square', 0.04); },
   chargeStart() {
     if (!this.ctx) return;
@@ -246,14 +296,14 @@ const ctx = canvas.getContext('2d');
 ctx.imageSmoothingEnabled = false;
 
 const INPUT = {
-  down: new Set(), pressed: new Set(), released: new Set(),
+  down: new Set(), pressed: new Set(), released: new Set(), clicks: [],
   mouse: { x: 0, y: 0, inside: false, dragging: false, dragStartX: 0, dragStartY: 0, camStartX: 0, camStartY: 0, moved: 0 },
   isDown(k) { return this.down.has(k); },
   wasPressed(k) { return this.pressed.has(k); },
   wasReleased(k) { return this.released.has(k); },
-  endTick() { this.pressed.clear(); this.released.clear(); },
+  endTick() { this.pressed.clear(); this.released.clear(); this.clicks.length = 0; },
 };
-const BLOCKED_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'Enter', 'Backspace', 'Tab']);
+const BLOCKED_KEYS = new Set(['Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'Enter', 'Backspace', 'Tab']);
 window.addEventListener('keydown', e => {
   AUDIO.init();
   if (BLOCKED_KEYS.has(e.code)) e.preventDefault();
@@ -275,18 +325,23 @@ canvas.addEventListener('contextmenu', e => e.preventDefault());   // right clic
 canvas.addEventListener('mousedown', e => {
   AUDIO.init(); canvas.focus();
   const p = canvasPos(e), m = INPUT.mouse;
+  if (e.button === 2) INPUT.clicks.push({ x: p.x, y: p.y, button: 2 });
   if (e.button === 0 || e.button === 1) {
-    m.dragging = true; m.dragStartX = p.x; m.dragStartY = p.y;
+    m.dragging = true; m.dragMoved = false; m.dragButton = e.button; m.dragStartX = p.x; m.dragStartY = p.y;
     m.camStartX = CAMERA.x; m.camStartY = CAMERA.y;
   }
 });
-window.addEventListener('mouseup', () => { INPUT.mouse.dragging = false; });
+window.addEventListener('mouseup', e => {
+  const m = INPUT.mouse;
+  if (m.dragging && !m.dragMoved && m.dragButton === 0) INPUT.clicks.push({ x: m.dragStartX, y: m.dragStartY, button: 0 });
+  m.dragging = false;
+});
 canvas.addEventListener('mousemove', e => {
   const p = canvasPos(e), m = INPUT.mouse;
   m.x = p.x; m.y = p.y; m.inside = true; m.moved = performance.now();
   if (m.dragging) {
     const dx = p.x - m.dragStartX, dy = p.y - m.dragStartY;
-    if (Math.abs(dx) + Math.abs(dy) > 4) CAMERA.setFree();
+    if (Math.abs(dx) + Math.abs(dy) > 5) { m.dragMoved = true; CAMERA.setFree(); }
     if (CAMERA.free) { CAMERA.x = m.camStartX - dx; CAMERA.y = m.camStartY - dy; CAMERA.clampPos(); }
   }
 });
@@ -443,6 +498,19 @@ class Terrain {
     place(sack, 18, 22); place(sack, 18, 22); place(desk, 44, 30);
   }
 
+  // Workaround: steel girder stamped into the terrain
+  stampGirder(cx, cy, ang) {
+    const L = 72, H = 8, ext = Math.ceil(Math.hypot(L, H) / 2) + 2, size = ext * 2;
+    const x0 = Math.round(cx - ext), y0 = Math.round(cy - ext);
+    this.stamp(x0, y0, size, size, g => {
+      g.translate(ext, ext); g.rotate(ang);
+      g.fillStyle = '#5d6773'; g.fillRect(-L / 2, -H / 2, L, H);
+      g.fillStyle = '#8a95a3'; g.fillRect(-L / 2, -H / 2, L, 2);
+      g.fillStyle = '#3a414c'; for (let i = -L / 2 + 4; i < L / 2 - 2; i += 8) g.fillRect(i, -1, 3, 3);
+    });
+    this.ctx.putImageData(this.img, 0, 0, Math.max(0, x0), Math.max(0, y0), size, size);
+  }
+
   // punch a circular crater; burn the rim
   carve(cx, cy, r) {
     const { w, h, mask, px } = this;
@@ -493,22 +561,29 @@ const PHYSICS = {
    ENTITIES – Dev
    ===================================================================== */
 class Dev {
-  constructor(name, teamKey, x, y) {
+  constructor(name, teamKey) {
     this.name = name; this.teamKey = teamKey; this.team = TEAMS[teamKey];
-    this.x = x; this.y = y; this.vx = 0; this.vy = 0;
+    this.x = 0; this.y = 0; this.vx = 0; this.vy = 0;
     this.facing = 1; this.aim = -Math.PI / 6;  // radians, -90°..+90°, negative = up
     this.nerves = CONFIG.START_NERVES; this.displayNerves = this.nerves;
-    this.grounded = false; this.airMode = null;  // 'jump' | 'flip' | 'fall' | 'knock'
+    this.grounded = false; this.airMode = null;  // 'jump' | 'flip' | 'fall' | 'knock' | 'jet' | 'rope'
     this.spin = 0; this.walkAnim = 0;
-    this.bubble = null; this.dead = false; this.fallStartY = y;
+    this.bubble = null; this.dead = false; this.grave = null;
+    this.rope = null;   // { ax, ay, len }   LAN-Kabel
+    this.jet = null;    // { fuel }          Kaffee-Boost
+    this.tool = null;   // { kind, ticks, ... }  Deep Dive / Grep / Refactoring
+    this.stats = { dmg: 0, self: 0, kills: 0, shots: 0 };
+    this.lastFireHurt = -99;
   }
   say(text, ticks = 130) { this.bubble = { text, ticks }; AUDIO.blip(1.2); }
   center() { return { x: this.x, y: this.y - DEV_H / 2 }; }
   aimVec() { return { x: Math.cos(this.aim) * this.facing, y: Math.sin(this.aim) }; }
+  hand() { return { x: this.x, y: this.y - 8 }; }
 
   hurt(amount, source) {
     if (this.dead || amount <= 0) return 0;
     amount = Math.min(Math.round(amount), Math.ceil(this.nerves));
+    if (amount <= 0) return 0;
     this.nerves = Math.max(0, this.nerves - amount);
     GAME.onDevHurt(this, amount, source);
     GAME.floater(this.x, this.y - DEV_H - 18, '-' + amount, this.team.color);
@@ -516,25 +591,32 @@ class Dev {
     if (this.nerves <= 0) GAME.killDev(this, 'death');
     else if (source === 'fall') this.say(pick(QUIPS.fall));
     else if (source === 'self') this.say(pick(QUIPS.self));
+    else if (source === 'fire') { if (!this.bubble) this.say(pick(QUIPS.fire)); }
     else this.say(pick(QUIPS.hit));
     return amount;
   }
 
-  launch(vx, vy, mode) { this.vx = vx; this.vy = vy; this.grounded = false; this.airMode = mode; this.spin = 0; this.fallStartY = this.y; }
+  launch(vx, vy, mode) {
+    this.vx = vx; this.vy = vy; this.grounded = false; this.airMode = mode; this.spin = 0;
+    if (mode === 'knock') this.rope = null;
+  }
 
-  update(t, controls) {
+  update(t, c) {
     if (this.dead) { this.updateGrave(t); return; }
     if (this.bubble && --this.bubble.ticks <= 0) this.bubble = null;
     this.displayNerves = lerp(this.displayNerves, this.nerves, 0.15);
 
-    if (this.grounded) {
-      if (PHYSICS.bodyHits(t, this.x, this.y)) this.unstick(t);
-      if (!PHYSICS.onGround(t, this.x, this.y)) { this.launch(0, 0, 'fall'); }
-      else if (controls) this.groundControl(t, controls);
+    if (this.tool) this.updateTool(t);
+    else if (this.rope) this.ropeStep(t, c);
+    else {
+      if (this.grounded) {
+        if (PHYSICS.bodyHits(t, this.x, this.y)) this.unstick(t);
+        if (!PHYSICS.onGround(t, this.x, this.y)) this.launch(0, 0, this.jet ? 'jet' : 'fall');
+        else if (c) this.groundControl(t, c);
+      }
+      if (!this.grounded) { if (this.jet && c) this.jetControl(c); this.airStep(t); }
     }
-    if (!this.grounded) this.airStep(t);
-
-    if (this.y - 6 > t.devnullY) GAME.killDev(this, 'devnull');
+    if (!this.dead && this.y - 6 > t.devnullY) GAME.killDev(this, 'devnull');
   }
 
   // tombstone ("CLOSED" ticket) falls where the dev died
@@ -549,6 +631,7 @@ class Dev {
 
   groundControl(t, c) {
     if (c.charging) return;
+    if (this.jet && c.up) { this.launch(0, -1.5, 'jet'); return; }
     const dir = c.left ? -1 : c.right ? 1 : 0;
     if (dir) {
       this.facing = dir;
@@ -567,7 +650,6 @@ class Dev {
     for (let up = 0; up <= CONFIG.CLIMB_MAX; up++) {
       if (!PHYSICS.bodyHits(t, nx, this.y - up)) {
         this.x = nx; this.y -= up;
-        // follow downhill slopes
         let down = 0;
         while (!PHYSICS.onGround(t, this.x, this.y) && down < CONFIG.CLIMB_MAX) { this.y++; down++; }
         if (!PHYSICS.onGround(t, this.x, this.y)) this.launch(dir * 0.6, 0, 'fall');
@@ -577,26 +659,35 @@ class Dev {
     return false;
   }
 
+  jetControl(c) {
+    const j = this.jet;
+    if (c.up && j.fuel > 0) {
+      this.vy -= 0.42; j.fuel -= 1;
+      if (GAME.tick % 2 === 0) GAME.particle({ x: this.x - this.facing * 4, y: this.y - 4, vx: (Math.random() - 0.5) * 0.6, vy: 1.5, life: 18, size: 3, color: pick(['#ffd23f', '#ff8c1a', '#6b4a2a']), kind: 'fire' });
+    }
+    if (c.left) { this.vx -= 0.12; j.fuel -= 0.5; this.facing = -1; }
+    if (c.right) { this.vx += 0.12; j.fuel -= 0.5; this.facing = 1; }
+    this.vx = clamp(this.vx, -3.2, 3.2); this.vy = Math.max(this.vy, -4.5);
+    if (j.fuel <= 0) { this.jet = null; this.airMode = 'fall'; this.say('Kaffee alle.'); }
+  }
+
   airStep(t) {
     this.vy = Math.min(this.vy + CONFIG.GRAVITY, CONFIG.MAX_FALL);
-    this.vx += GAME.wind * 0;  // devs ignore the air-con
     if (this.airMode === 'flip') this.spin += 0.2;
     const n = Math.max(1, Math.ceil(Math.max(Math.abs(this.vx), Math.abs(this.vy))));
     const sx = this.vx / n, sy = this.vy / n;
     for (let i = 0; i < n; i++) {
-      // horizontal
       if (sx) {
         const nx = this.x + sx;
         if (PHYSICS.bodyHits(t, nx, this.y)) {
-          if (!PHYSICS.bodyHits(t, nx, this.y - 2)) { this.x = nx; this.y -= 2; }  // small lip
+          if (!PHYSICS.bodyHits(t, nx, this.y - 2)) { this.x = nx; this.y -= 2; }
           else { this.vx = this.airMode === 'knock' ? -this.vx * 0.35 : 0; break; }
         } else this.x = nx;
       }
-      // vertical
       const ny = this.y + sy;
       if (PHYSICS.bodyHits(t, this.x, ny)) {
         if (sy > 0) { this.landed(t); return; }
-        this.vy = 0; break;  // ceiling
+        this.vy = 0; break;
       }
       this.y = ny;
     }
@@ -609,8 +700,7 @@ class Dev {
   }
 
   landed(t) {
-    const impact = this.vy;
-    // knockback bounce
+    const impact = this.vy, noDamage = this.airMode === 'jet';
     if (this.airMode === 'knock' && impact > 3) {
       this.vy = -impact * 0.3; this.vx *= 0.55;
       if (impact > CONFIG.FALL_DMG_THRESHOLD) this.hurt((impact - CONFIG.FALL_DMG_THRESHOLD) * CONFIG.FALL_DMG_FACTOR, 'fall');
@@ -618,50 +708,122 @@ class Dev {
       return;
     }
     this.grounded = true; this.airMode = null; this.vx = 0; this.vy = 0; this.spin = 0;
-    // snap to the pixel grid and settle exactly on the ground
     this.x = Math.round(this.x); this.y = Math.round(this.y);
     this.unstick(t);
     let guard = 0;
     while (!PHYSICS.onGround(t, this.x, this.y) && guard++ < 3 && !PHYSICS.bodyHits(t, this.x, this.y + 1)) this.y++;
-    if (impact > CONFIG.FALL_DMG_THRESHOLD) {
+    if (!noDamage && impact > CONFIG.FALL_DMG_THRESHOLD) {
       this.hurt((impact - CONFIG.FALL_DMG_THRESHOLD) * CONFIG.FALL_DMG_FACTOR, 'fall');
       GAME.shake(3);
     }
     if (impact > 2) AUDIO.land();
   }
 
+  // LAN-Kabel: pendulum on a rope anchored in the terrain
+  ropeStep(t, c) {
+    const r = this.rope;
+    this.vy += CONFIG.GRAVITY;
+    if (c) {
+      if (c.left) { this.vx -= 0.11; this.facing = -1; }
+      if (c.right) { this.vx += 0.11; this.facing = 1; }
+      if (c.up) r.len = Math.max(16, r.len - 2);
+      if (c.down) r.len = Math.min(420, r.len + 2);
+    }
+    const sp = Math.hypot(this.vx, this.vy); if (sp > 9) { this.vx *= 9 / sp; this.vy *= 9 / sp; }
+    let nx = this.x + this.vx, ny = this.y + this.vy;
+    const dx = nx - r.ax, dy = (ny - 9) - r.ay, d = Math.hypot(dx, dy);
+    if (d > r.len) {
+      const k = r.len / d; nx = r.ax + dx * k; ny = r.ay + dy * k + 9;
+      const ux = dx / d, uy = dy / d, vr = this.vx * ux + this.vy * uy;
+      if (vr > 0) { this.vx -= vr * ux; this.vy -= vr * uy; }
+    }
+    const n = Math.max(1, Math.ceil(Math.max(Math.abs(nx - this.x), Math.abs(ny - this.y))));
+    const sx = (nx - this.x) / n, sy = (ny - this.y) / n;
+    for (let i = 0; i < n; i++) {
+      if (PHYSICS.bodyHits(t, this.x + sx, this.y + sy)) { this.vx *= -0.3; this.vy *= -0.3; break; }
+      this.x += sx; this.y += sy;
+    }
+    this.airMode = 'rope';
+  }
+  releaseRope() { this.rope = null; this.airMode = 'jump'; AUDIO.blip(0.6); }
+
+  // Deep Dive (drill), Grep (blowtorch), Refactoring (kamikaze)
+  updateTool(t) {
+    const T = this.tool;
+    T.ticks--;
+    const hitDevs = (px, py, pad, dmg, kx, ky) => {
+      for (const o of GAME.devs) {
+        if (o === this || o.dead || T.hit.has(o)) continue;
+        if (PHYSICS.pointInDev(o, px, py, pad)) {
+          T.hit.add(o); GAME.lastAttacker = this; o.launch(kx, ky, 'knock'); o.hurt(dmg, 'hit'); GAME.lastAttacker = null;
+        }
+      }
+    };
+    if (T.kind === 'drill') {
+      if (T.ticks % 4 === 0) { t.carve(this.x, this.y + 1, 8); AUDIO.noise(0.06, 0.08, 900, 300); GAME.shake(0.6); }
+      if (!PHYSICS.bodyHits(t, this.x, this.y + 1)) this.y += 1;
+      hitDevs(this.x, this.y + 6, 6, 18, 0, -3);
+    } else if (T.kind === 'torch') {
+      if (T.ticks % 3 === 0) { t.carve(this.x + this.facing * 8, this.y - 9, 9); AUDIO.noise(0.05, 0.05, 2400, 800); }
+      const nx = this.x + this.facing * 0.9;
+      if (!PHYSICS.bodyHits(t, nx, this.y)) this.x = nx;
+      else if (!PHYSICS.bodyHits(t, nx, this.y - 2)) { this.x = nx; this.y -= 2; }
+      if (!PHYSICS.onGround(t, this.x, this.y) && !PHYSICS.bodyHits(t, this.x, this.y + 1)) this.y += 1;
+      GAME.particle({ x: this.x + this.facing * 10, y: this.y - 9, vx: this.facing * Math.random() * 2, vy: (Math.random() - 0.5) * 2, life: 12, size: 3, color: pick(['#fff3b0', '#ffd23f', '#ff8c1a']), kind: 'fire' });
+      hitDevs(this.x + this.facing * 10, this.y - 9, 4, 15, this.facing * 3, -2);
+    } else if (T.kind === 'kamikaze') {
+      this.x += T.dx * 6; this.y += T.dy * 6;
+      if (T.ticks % 2 === 0) t.carve(this.x, this.y - 9, 11);
+      GAME.particle({ x: this.x, y: this.y - 9, vx: -T.dx * 2, vy: -T.dy * 2, life: 25, size: 5, color: pick(['#fff3b0', '#ffd23f', '#ff8c1a']), kind: 'fire' });
+      hitDevs(this.x, this.y - 9, 6, 25, T.dx * 6, T.dy * 6 - 2);
+      const out = this.x < -40 || this.x > t.w + 40 || this.y < -200 || this.y > t.devnullY;
+      if (T.ticks <= 0 || out) {
+        this.tool = null;
+        if (this.y > t.devnullY) { GAME.killDev(this, 'devnull'); return; }
+        GAME.explode(this.x, this.y - 9, 55, 55, 8, this);
+        GAME.killDev(this, 'refactor');
+      }
+      return;
+    }
+    if (T.ticks <= 0) { this.tool = null; this.grounded = false; this.airMode = 'fall'; }
+  }
+
   draw(g, isActive) {
     if (this.dead) { this.drawGrave(g); return; }
     const x = Math.round(this.x), y = Math.round(this.y), f = this.facing, T = this.team, acc = T.accessory;
+    // rope first (behind the dev)
+    if (this.rope) {
+      g.strokeStyle = '#3b7bd9'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(x, y - 9); g.lineTo(this.rope.ax, this.rope.ay); g.stroke();
+      g.fillStyle = '#cfd8e3'; g.fillRect(Math.round(this.rope.ax) - 2, Math.round(this.rope.ay) - 2, 5, 4);  // RJ45 plug
+    }
     g.save();
     g.translate(x, y);
     if (this.airMode === 'flip') { g.translate(0, -9); g.rotate(-f * Math.min(this.spin, Math.PI * 2)); g.translate(0, 9); }
+    if (this.tool && this.tool.kind === 'kamikaze') { g.translate(0, -9); g.rotate(Math.atan2(this.tool.dy, this.tool.dx * f) * f); g.translate(0, 9); }
     g.scale(f, 1);
     const step = this.grounded && this.walkAnim ? (Math.floor(this.walkAnim) & 1) : 0;
     const skin = acc === 'robot' ? '#9aa6b2' : '#f0c8a0';
-    // legs + shoes
     g.fillStyle = acc === 'robot' ? '#5d6773' : acc === 'tie' ? '#2a2a33' : '#2b2f3a';
     g.fillRect(-4, -5, 3, 4 - step); g.fillRect(1, -5, 3, 4 - (1 - step));
     g.fillStyle = acc === 'headphones' ? (step ? '#ffe14d' : '#3fe0e0') : acc === 'tie' ? '#111' : '#e8e8e8';
     g.fillRect(-5, -1 - step, 4, 1); g.fillRect(1, -1 - (1 - step), 4, 1);
-    // torso in team colour
     g.fillStyle = T.color; g.fillRect(-5, -11, 10, 7);
     g.fillStyle = T.dark; g.fillRect(-5, -6, 10, 1);
-    // head
     g.fillStyle = skin; g.fillRect(-3, -17, 7, 6);
     g.fillStyle = '#111'; g.fillRect(2, -15, 1, 2); g.fillRect(0, -15, 1, 2);
     switch (acc) {
-      case 'hoodie':      // hood + dark circles
+      case 'hoodie':
         g.fillStyle = T.dark; g.fillRect(-5, -18, 3, 7); g.fillRect(-4, -18, 8, 1); g.fillRect(-1, -10, 1, 3);
         g.fillStyle = '#7a5a8c'; g.fillRect(1, -13, 2, 1); g.fillRect(-1, -13, 1, 1);
         break;
       case 'headphones':
         g.fillStyle = '#5b2b4a'; g.fillRect(-3, -19, 7, 1); g.fillRect(-4, -18, 1, 2); g.fillRect(4, -18, 1, 2);
         g.fillStyle = '#222'; g.fillRect(-4, -16, 2, 3);
-        g.fillStyle = '#e8b04a'; g.fillRect(-3, -18, 6, 1);  // hair
+        g.fillStyle = '#e8b04a'; g.fillRect(-3, -18, 6, 1);
         break;
       case 'pager':
-        g.fillStyle = '#7a4b1a'; g.fillRect(-3, -18, 7, 2);  // beanie-ish hair
+        g.fillStyle = '#7a4b1a'; g.fillRect(-3, -18, 7, 2);
         g.fillStyle = '#111'; g.fillRect(2, -7, 3, 2);
         g.fillStyle = (GAME.tick >> 4) & 1 ? '#ff3b3b' : '#3bff6a'; g.fillRect(4, -7, 1, 1);
         break;
@@ -674,22 +836,27 @@ class Dev {
       case 'tie':
         g.fillStyle = '#eee'; g.fillRect(-1, -11, 3, 4);
         g.fillStyle = '#b3122e'; g.fillRect(0, -11, 1, 6);
-        g.fillStyle = '#555'; g.fillRect(-3, -18, 7, 2);  // neat haircut
+        g.fillStyle = '#555'; g.fillRect(-3, -18, 7, 2);
         break;
       case 'robot':
-        g.fillStyle = '#3fe0e0'; g.fillRect(-1, -15, 5, 2);   // visor
+        g.fillStyle = '#3fe0e0'; g.fillRect(-1, -15, 5, 2);
         g.fillStyle = '#5d6773'; g.fillRect(0, -20, 1, 3);
         g.fillStyle = (GAME.tick >> 3) & 1 ? '#ff3b3b' : '#ffd23f'; g.fillRect(-1, -21, 3, 1);
         break;
     }
+    if (this.jet) { g.fillStyle = '#6b4a2a'; g.fillRect(-7, -12, 3, 7); g.fillStyle = '#eee'; g.fillRect(-7, -13, 3, 1); }  // coffee tank
+    if (this.tool && this.tool.kind === 'drill') {
+      g.fillStyle = '#888'; g.fillRect(-1, -2, 3, 6); g.fillStyle = (GAME.tick >> 1) & 1 ? '#ccc' : '#666'; g.fillRect(0, 3, 1, 3);
+    }
     g.restore();
 
-    // launcher along aim (only for the active dev who may still shoot)
-    if (isActive && this.grounded && GAME.canFire()) {
+    // held weapon along aim (only for the active dev who may still shoot)
+    const w = GAME.weapon();
+    if (isActive && GAME.canFire(w) && w.aim && !this.rope) {
       const a = this.aimVec();
       g.save(); g.translate(x, y - 8); g.rotate(Math.atan2(a.y, a.x));
-      g.fillStyle = '#3d4352'; g.fillRect(-4, -2, 16, 4);
-      g.fillStyle = '#f05a28'; g.fillRect(10, -2, 3, 4);
+      g.fillStyle = '#3d4352'; g.fillRect(-4, -2, 14, 4);
+      g.fillStyle = w.color || '#f05a28'; g.fillRect(8, -2, 4, 4);
       g.fillStyle = '#20232b'; g.fillRect(-1, 2, 3, 3);
       g.restore();
     }
@@ -698,73 +865,533 @@ class Dev {
   drawGrave(g) {
     const gr = this.grave; if (!gr) return;
     const x = Math.round(gr.x), y = Math.round(gr.y);
+    if (gr.flag) {
+      g.fillStyle = '#8a6a3e'; g.fillRect(x, y - 22, 1, 22);
+      g.fillStyle = '#fff'; g.fillRect(x + 1, y - 22 + ((GAME.tick >> 4) & 1), 10, 7);
+      return;
+    }
     g.fillStyle = '#000'; g.fillRect(x - 6, y - 15, 13, 15);
     g.fillStyle = '#f2f2f2'; g.fillRect(x - 5, y - 14, 11, 13);
     g.fillStyle = this.team.color; g.fillRect(x - 5, y - 14, 11, 3);
     g.fillStyle = '#333'; g.fillRect(x - 3, y - 9, 7, 1); g.fillRect(x - 3, y - 7, 5, 1);
-    g.fillStyle = '#2bb24c'; g.fillRect(x - 3, y - 4, 7, 2);   // "CLOSED"
+    g.fillStyle = '#2bb24c'; g.fillRect(x - 3, y - 4, 7, 2);
   }
 }
 
 /* =====================================================================
-   ENTITIES – Projectile
+   ENTITIES – Projectile  (rocket, grenade, cluster, dynamite, bomb, ...)
    ===================================================================== */
 class Projectile {
-  constructor(weapon, owner, x, y, vx, vy) {
-    this.w = weapon; this.owner = owner;
+  constructor(w, owner, x, y, vx, vy, o = {}) {
+    this.w = w; this.owner = owner;
     this.x = x; this.y = y; this.vx = vx; this.vy = vy;
-    this.age = 0; this.dead = false;
+    this.age = 0; this.dead = false; this.hits = 0; this.spin = 0;
+    this.kind = o.kind || w.proj || 'rocket';
+    this.fuse = o.fuse ?? null;                      // ticks, null = impact fuse
+    this.bounce = o.bounce ?? w.bounce ?? 0;         // > 0: bounces instead of exploding on impact
+    this.wind = o.wind ?? !!w.wind;
+    this.expl = o.explosion || w.explosion;
+    this.gravity = o.gravity ?? w.gravity ?? 1;
+    this.hitDevs = o.hitDevs ?? (this.bounce === 0 && this.kind !== 'monolith');
   }
   update(t) {
     this.age++;
-    this.vy += CONFIG.GRAVITY * (this.w.gravity ?? 1);
-    if (this.w.wind) this.vx += GAME.wind * CONFIG.WIND_ACCEL;
+    if (this.fuse !== null) {
+      this.fuse--;
+      if (this.kind === 'holy' && this.fuse === 75) AUDIO.choir();
+      if (this.kind === 'dynamite' && this.age % 4 === 0) GAME.particle({ x: this.x + 2, y: this.y - 8, vx: (Math.random() - 0.5), vy: -1, life: 10, size: 2, color: '#ffd23f', kind: 'fire' });
+      if (this.fuse <= 0) return this.detonate();
+    }
+    this.vy = Math.min(this.vy + CONFIG.GRAVITY * this.gravity, 16);
+    if (this.wind) this.vx += GAME.wind * CONFIG.WIND_ACCEL;
+    this.spin += this.vx * 0.08;
     const n = Math.max(1, Math.ceil(Math.hypot(this.vx, this.vy)));
     const sx = this.vx / n, sy = this.vy / n;
     for (let i = 0; i < n; i++) {
+      const px = this.x, py = this.y;
       this.x += sx; this.y += sy;
-      if (t.solid(this.x, this.y)) return this.impact();
-      for (const d of GAME.devs) {
+      if (t.solid(this.x, this.y)) {
+        if (this.bounce > 0) { this.x = px; this.y = py; this.bounceOff(t); break; }
+        return this.detonate();
+      }
+      if (this.hitDevs) for (const d of GAME.devs) {
         if (d.dead || (d === this.owner && this.age < 12)) continue;
-        if (PHYSICS.pointInDev(d, this.x, this.y, 1)) return this.impact();
+        if (PHYSICS.pointInDev(d, this.x, this.y, 1)) return this.detonate();
       }
       if (this.y > t.devnullY) { GAME.devnullSplash(this.x); this.dead = true; return; }
-      if (this.x < -300 || this.x > t.w + 300) { this.dead = true; return; }
+      if (this.x < -400 || this.x > t.w + 400) { this.dead = true; return; }
     }
     if (this.w.trail && this.age % 2 === 0) GAME.particle({ x: this.x, y: this.y, vx: (Math.random() - 0.5) * 0.4, vy: -0.2, life: 40, size: 3, color: '#9aa0ad', kind: 'smoke' });
   }
-  impact() {
+  bounceOff(t) {
+    let nx = 0, ny = 0;
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (t.solid(this.x + dx, this.y + dy)) { nx -= dx; ny -= dy; }
+    const l = Math.hypot(nx, ny);
+    if (l < 0.01) { nx = 0; ny = -1; } else { nx /= l; ny /= l; }
+    const dot = this.vx * nx + this.vy * ny;
+    if (dot < 0) { this.vx -= 2 * dot * nx; this.vy -= 2 * dot * ny; }
+    this.vx *= this.bounce; this.vy *= this.bounce;
+    if (Math.hypot(this.vx, this.vy) > 1.5) AUDIO.tick();
+    if (Math.hypot(this.vx, this.vy) < 0.7) { this.vx *= 0.5; this.vy = Math.min(this.vy, 0); }
+  }
+  detonate() {
+    if (this.w.onImpact && this.w.onImpact(this)) return;   // projectile keeps going (monolith)
     this.dead = true;
-    const e = this.w.explosion;
-    GAME.explode(this.x, this.y, e.radius, e.damage, e.knock, this.owner);
+    const e = this.expl;
+    if (e) GAME.explode(this.x, this.y, e.radius, e.damage, e.knock, this.owner);
+    if (this.w.onExplode) this.w.onExplode(this);
   }
   draw(g) {
-    const ang = Math.atan2(this.vy, this.vx);
-    g.save(); g.translate(Math.round(this.x), Math.round(this.y)); g.rotate(ang);
-    g.fillStyle = '#d8dde6'; g.fillRect(-7, -2, 10, 4);
-    g.fillStyle = '#f05a28'; g.fillRect(3, -2, 3, 4); g.fillRect(-8, -3, 2, 6);
-    g.fillStyle = (this.age >> 1) & 1 ? '#ffd23f' : '#ff7a1a'; g.fillRect(-11, -1, 3, 2);
+    const x = Math.round(this.x), y = Math.round(this.y);
+    g.save(); g.translate(x, y);
+    switch (this.kind) {
+      case 'rocket': {
+        g.rotate(Math.atan2(this.vy, this.vx));
+        g.fillStyle = '#d8dde6'; g.fillRect(-7, -2, 10, 4);
+        g.fillStyle = '#f05a28'; g.fillRect(3, -2, 3, 4); g.fillRect(-8, -3, 2, 6);
+        g.fillStyle = (this.age >> 1) & 1 ? '#ffd23f' : '#ff7a1a'; g.fillRect(-11, -1, 3, 2);
+        break;
+      }
+      case 'grenade': case 'cluster': case 'fork': case 'holy': case 'flame': {
+        g.rotate(this.spin);
+        const col = { grenade: '#3f9e4a', cluster: '#c9c9c9', fork: '#b84ad9', holy: '#ffd23f', flame: '#ff6a1a' }[this.kind];
+        const s = this.kind === 'cluster' ? 2 : 4;
+        g.fillStyle = '#111'; g.fillRect(-s - 1, -s - 1, s * 2 + 2, s * 2 + 2);
+        g.fillStyle = col; g.fillRect(-s, -s, s * 2, s * 2);
+        if (this.kind === 'holy') { g.fillStyle = '#fff'; g.fillRect(-1, -4, 2, 8); g.fillRect(-3, -2, 6, 2); }
+        if (this.kind === 'flame') { g.fillStyle = '#ffd23f'; g.fillRect(-1, -6, 2, 3); }
+        break;
+      }
+      case 'dynamite':
+        g.fillStyle = '#c4161c'; g.fillRect(-3, -8, 6, 8);
+        g.fillStyle = '#fff'; g.fillRect(-3, -5, 6, 1);
+        g.fillStyle = '#ddd'; g.fillRect(0, -11, 1, 3);
+        break;
+      case 'bomb':
+        g.rotate(Math.atan2(this.vy, this.vx));
+        g.fillStyle = '#2b2f3a'; g.fillRect(-5, -3, 10, 6);
+        g.fillStyle = '#b3122e'; g.fillRect(-7, -2, 2, 4);
+        break;
+      case 'monolith':
+        g.fillStyle = '#1b1e25'; g.fillRect(-10, -26, 20, 28);
+        g.fillStyle = '#3a3f4c'; g.fillRect(-8, -24, 16, 24);
+        g.fillStyle = (this.age >> 2) & 1 ? '#3bff6a' : '#1a7a30';
+        for (let i = 0; i < 5; i++) g.fillRect(-6, -21 + i * 4, 2, 2);
+        g.fillStyle = '#ffb03b'; g.fillRect(2, -21, 4, 1); g.fillRect(2, -13, 4, 1);
+        break;
+    }
     g.restore();
+    if (this.fuse !== null && this.kind !== 'holy') {
+      UI.text(g, String(Math.ceil(this.fuse / CONFIG.TICK_HZ)), x, y - 12, { size: 11, align: 'center', color: '#fff', bold: true });
+    }
   }
 }
 
 /* =====================================================================
-   WEAPONS  (data-driven registry; add entries here in M3)
+   ENTITIES – Props: Crate (Jira-Ticket), Mine (Legacy-Code), Barrel (Server-Rack)
    ===================================================================== */
+class Prop {
+  constructor(x, y, hw = 6, h = 12) {
+    this.x = x; this.y = y; this.vx = 0; this.vy = 0; this.hw = hw; this.h = h;
+    this.grounded = false; this.dead = false; this.parachute = false;
+  }
+  solidRow(t, y) { return t.solid(this.x - this.hw + 1, y) || t.solid(this.x, y) || t.solid(this.x + this.hw - 1, y); }
+  physics(t) {
+    if (this.grounded) {
+      while (this.solidRow(t, this.y - 1) && this.y > 0) this.y--;
+      if (!this.solidRow(t, this.y)) this.grounded = false;
+      else if (Math.abs(this.vx) < 0.05) { this.vx = 0; return; }
+      else this.vx *= 0.8;
+    }
+    this.vy = Math.min(this.vy + CONFIG.GRAVITY, this.parachute ? 1.1 : CONFIG.MAX_FALL);
+    if (this.parachute) this.vx = GAME.wind * 0.6;
+    const n = Math.max(1, Math.ceil(Math.max(Math.abs(this.vx), Math.abs(this.vy))));
+    for (let i = 0; i < n; i++) {
+      const nx = this.x + this.vx / n;
+      if (t.solid(nx + Math.sign(this.vx) * this.hw, this.y - 3)) this.vx = -this.vx * 0.3; else this.x = nx;
+      const ny = this.y + this.vy / n;
+      if (this.vy > 0 && this.solidRow(t, Math.round(ny))) {
+        if (this.vy > 2.5 && !this.parachute) { this.vy = -this.vy * 0.3; this.vx *= 0.7; }
+        else { this.vy = 0; this.grounded = true; this.parachute = false; this.y = Math.round(this.y); }
+        break;
+      }
+      if (this.vy < 0 && t.solid(this.x, ny - this.h)) { this.vy = 0; break; }
+      this.y = ny;
+    }
+    if (this.y - 4 > t.devnullY) { this.dead = true; GAME.devnullSplash(this.x); }
+    if (this.x < -100 || this.x > t.w + 100) this.dead = true;
+  }
+  kick(vx, vy) { this.vx += vx; this.vy += vy; this.grounded = false; this.parachute = false; }
+  moving() { return !this.grounded; }
+  touches(d, pad = 2) { return Math.abs(d.x - this.x) < this.hw + 5 + pad && d.y - DEV_H < this.y + pad && d.y > this.y - this.h - pad; }
+}
+
+class Crate extends Prop {
+  constructor(x, y, type) { super(x, y, 7, 13); this.type = type; this.parachute = true; }
+  update(t) { this.physics(t); }
+  onExplosion(x, y, r) { GAME.later(4, () => { if (!this.dead) { this.dead = true; GAME.explode(this.x, this.y - 6, 22, 12, 3, null); } }); }
+  collect(d) {
+    this.dead = true;
+    const tm = GAME.teamOf(d);
+    if (this.type === 'health') {
+      d.nerves = Math.min(d.nerves + 25, GAME.deadline ? 26 : 999);
+      GAME.floater(d.x, d.y - 40, 'Kaffeepause +25', '#e0b070'); d.say(pick(QUIPS.coffee));
+    } else {
+      const pool = Object.values(WEAPONS).filter(w => (this.type === 'utility') === !!w.cratePool && w.crate);
+      const w = pick(pool.length ? pool : [WEAPONS.merge]);
+      if (tm.ammo[w.key] !== Infinity) tm.ammo[w.key] = (tm.ammo[w.key] || 0) + 1;
+      GAME.floater(d.x, d.y - 40, `Ticket zugewiesen: ${w.name}`, '#9fd8ff', 13);
+    }
+    AUDIO.pickup();
+  }
+  draw(g) {
+    const x = Math.round(this.x), y = Math.round(this.y);
+    if (this.parachute) {
+      g.strokeStyle = '#ddd'; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(x - 7, y - 13); g.lineTo(x - 12, y - 28); g.moveTo(x + 7, y - 13); g.lineTo(x + 12, y - 28); g.stroke();
+      g.fillStyle = '#e8e8e8'; g.fillRect(x - 14, y - 34, 28, 6); g.fillStyle = '#4f8cff'; g.fillRect(x - 10, y - 34, 6, 6); g.fillRect(x + 4, y - 34, 6, 6);
+    }
+    const col = { weapon: '#d94a4a', health: '#8a5a2b', utility: '#3b7bd9' }[this.type];
+    g.fillStyle = '#111'; g.fillRect(x - 8, y - 14, 16, 14);
+    g.fillStyle = '#f2f2f2'; g.fillRect(x - 7, y - 13, 14, 12);
+    g.fillStyle = col; g.fillRect(x - 7, y - 13, 14, 3);
+    g.fillStyle = col;
+    if (this.type === 'weapon') { g.fillRect(x - 2, y - 8, 4, 5); g.fillRect(x - 4, y - 7, 1, 1); g.fillRect(x + 3, y - 7, 1, 1); g.fillRect(x - 4, y - 5, 1, 1); g.fillRect(x + 3, y - 5, 1, 1); }  // bug
+    else if (this.type === 'health') { g.fillRect(x - 3, y - 8, 5, 5); g.fillRect(x + 2, y - 7, 2, 2); }  // cup
+    else { g.fillRect(x - 4, y - 6, 2, 2); g.fillRect(x - 2, y - 5, 2, 2); g.fillRect(x, y - 7, 2, 2); g.fillRect(x + 2, y - 9, 2, 2); }   // check mark
+  }
+}
+
+class Mine extends Prop {
+  constructor(x, y, armDelay = 0) { super(x, y, 5, 5); this.arm = armDelay; this.fuse = -1; this.dud = Math.random() < 0.08; }
+  update(t) {
+    this.physics(t);
+    if (this.arm > 0) { this.arm--; return; }
+    if (this.fuse < 0) {
+      for (const d of GAME.devs) if (!d.dead && Math.hypot(d.x - this.x, d.y - 8 - this.y) < 34) { this.trigger(90); break; }
+    } else {
+      if (this.fuse % 15 === 0) AUDIO.beep();
+      if (--this.fuse <= 0) {
+        this.dead = true;
+        if (this.dud) { GAME.floater(this.x, this.y - 20, 'Deprecated. Tut nichts.', '#aaa', 12); AUDIO.blip(0.5); }
+        else GAME.explode(this.x, this.y - 3, 42, 45, 6, null);
+      }
+    }
+  }
+  trigger(f) { if (this.fuse < 0 || this.fuse > f) this.fuse = f; }
+  onExplosion() { this.trigger(6); }
+  moving() { return !this.grounded || this.fuse >= 0; }
+  draw(g) {
+    const x = Math.round(this.x), y = Math.round(this.y);
+    g.fillStyle = '#111'; g.fillRect(x - 6, y - 6, 12, 6);
+    g.fillStyle = '#3a4a2a'; g.fillRect(x - 5, y - 5, 10, 5);
+    g.fillStyle = '#9ad06a'; g.fillRect(x - 4, y - 4, 1, 3); g.fillRect(x + 3, y - 4, 1, 3); g.fillRect(x - 1, y - 3, 2, 1);  // "{-}"
+    const blink = this.fuse >= 0 ? (this.fuse >> 2) & 1 : (GAME.tick >> 5) & 1;
+    g.fillStyle = this.arm > 0 ? '#666' : blink ? '#ff3b3b' : '#601010'; g.fillRect(x - 1, y - 7, 2, 1);
+  }
+}
+
+class Barrel extends Prop {
+  constructor(x, y) { super(x, y, 6, 20); this.hp = 40; }
+  update(t) { this.physics(t); }
+  damage(n) {
+    if (this.dead) return;
+    this.hp -= n;
+    if (this.hp <= 0) {
+      this.dead = true;
+      GAME.later(3, () => {
+        GAME.explode(this.x, this.y - 10, 55, 45, 7, null);
+        GAME.floater(this.x, this.y - 50, 'Kernel Panic!', '#ff6b6b', 15);
+        for (let i = 0; i < 8; i++) GAME.spawnFire(this.x, this.y - 12, (Math.random() - 0.5) * 5, -2 - Math.random() * 3, null);
+      });
+    }
+  }
+  onExplosion(x, y, r, dmg) { this.damage(dmg); }
+  draw(g) {
+    const x = Math.round(this.x), y = Math.round(this.y);
+    g.fillStyle = '#0c0d10'; g.fillRect(x - 7, y - 21, 14, 21);
+    g.fillStyle = '#2a2e38'; g.fillRect(x - 6, y - 20, 12, 19);
+    for (let i = 0; i < 5; i++) {
+      g.fillStyle = '#1b1e25'; g.fillRect(x - 5, y - 19 + i * 4, 10, 3);
+      g.fillStyle = this.hp < 20 ? ((GAME.tick + i * 7) >> 3) & 1 ? '#ff3b3b' : '#401010' : ((GAME.tick * (i + 1)) >> 4) & 1 ? '#3bff6a' : '#145a24';
+      g.fillRect(x + 2, y - 18 + i * 4, 2, 1);
+    }
+  }
+}
+
+/* =====================================================================
+   ENTITIES – Effects (Rubber Duck, Reorg quake, tracers) and fire
+   ===================================================================== */
+class Duck {
+  constructor(owner, x, y, dir) { this.owner = owner; this.x = x; this.y = y; this.dir = dir; this.vy = 0; this.vx = 0; this.life = 480; this.dead = false; this.blocking = true; this.focus = true; this.air = false; this.hopIn = 60; }
+  update(t) {
+    if (--this.life <= 0 || (GAME.ctl && (GAME.ctl.firePressed || GAME.ctl.click)) && this.life < 470) return this.boom();
+    const solidBody = (x, y) => t.solid(x, y - 1) || t.solid(x - 4, y - 3) || t.solid(x + 4, y - 3) || t.solid(x, y - 9);
+    if (!this.air) {
+      let moved = false;
+      for (let up = 0; up <= 8; up++) if (!solidBody(this.x + this.dir * 1.3, this.y - up)) { this.x += this.dir * 1.3; this.y -= up; moved = true; break; }
+      if (!moved || --this.hopIn <= 0) { this.vy = -4.2; this.vx = this.dir * 1.6; this.air = true; this.hopIn = 50 + Math.random() * 60; if (!moved) AUDIO.quack(); }
+      if (!t.solid(this.x, this.y) && !this.air) { this.air = true; this.vx = this.dir * 1.3; this.vy = 0; }
+    }
+    if (this.air) {
+      this.vy = Math.min(this.vy + CONFIG.GRAVITY, 10);
+      const n = Math.max(1, Math.ceil(Math.max(Math.abs(this.vx), Math.abs(this.vy))));
+      for (let i = 0; i < n; i++) {
+        if (solidBody(this.x + this.vx / n, this.y)) { this.dir = -this.dir; this.vx = 0; }
+        else this.x += this.vx / n;
+        if (this.vy > 0 && t.solid(this.x, this.y + this.vy / n)) { this.air = false; this.vy = 0; this.y = Math.round(this.y); break; }
+        if (this.vy < 0 && t.solid(this.x, this.y - 10)) this.vy = 0;
+        this.y += this.vy / n;
+      }
+    }
+    if (this.y > t.devnullY) { this.dead = true; GAME.devnullSplash(this.x); AUDIO.quack(); }
+  }
+  boom() { this.dead = true; AUDIO.quack(); GAME.explode(this.x, this.y - 5, 60, 60, 8, this.owner); }
+  draw(g) {
+    const x = Math.round(this.x), y = Math.round(this.y), f = this.dir;
+    g.save(); g.translate(x, y); g.scale(f, 1);
+    g.fillStyle = '#111'; g.fillRect(-6, -9, 12, 8);
+    g.fillStyle = '#ffd23f'; g.fillRect(-5, -7, 10, 6); g.fillRect(1, -11, 5, 5);
+    g.fillStyle = '#ff8c1a'; g.fillRect(6, -9, 3, 2);
+    g.fillStyle = '#111'; g.fillRect(4, -10, 1, 1);
+    g.restore();
+  }
+  pos() { return { x: this.x, y: this.y }; }
+}
+
+class Quake {
+  constructor() { this.ticks = 240; this.dead = false; this.blocking = true; this.focus = false; AUDIO.rumble(); }
+  update() {
+    GAME.shake(1.2);
+    if (this.ticks % 8 === 0) {
+      for (const d of GAME.devs) if (!d.dead && d.grounded && !d.tool) d.launch((Math.random() - 0.5) * 3.2, -1 - Math.random() * 1.5, 'knock');
+      for (const p of GAME.props) if (p.grounded) p.kick((Math.random() - 0.5) * 3, -1);
+    }
+    if (--this.ticks <= 0) this.dead = true;
+  }
+  draw() {}
+}
+
+class Tracer {
+  constructor(x0, y0, x1, y1) { Object.assign(this, { x0, y0, x1, y1, ticks: 8, dead: false, blocking: false }); }
+  update() { if (--this.ticks <= 0) this.dead = true; }
+  draw(g) {
+    g.strokeStyle = `rgba(255,240,160,${this.ticks / 8})`; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(this.x0, this.y0); g.lineTo(this.x1, this.y1); g.stroke();
+  }
+}
+
+// raycast through terrain and devs; returns { x, y, dev } of the first hit or null
+function raycast(t, x, y, dx, dy, maxLen, ignore = null) {
+  for (let i = 0; i < maxLen; i++) {
+    x += dx; y += dy;
+    if (t.solid(x, y)) return { x, y, dev: null };
+    for (const d of GAME.devs) if (!d.dead && d !== ignore && PHYSICS.pointInDev(d, x, y)) return { x, y, dev: d };
+    if (y > t.devnullY || x < -50 || x > t.w + 50) return null;
+  }
+  return null;
+}
+
+/* =====================================================================
+   WEAPONS  (data-driven registry)
+   mode:  'charge'  hold Space to charge, release to fire
+          'instant' press Space
+          'target'  click a point in the world
+   Flags: aim (crosshair), fuse (1–5 keys), shots, utility (does not use up the turn),
+          retreatNow (retreat time starts right away), endsTurn, airOk, crate / cratePool
+   ammo:  default ammo in the "standard" ammo mode (Infinity = ∞)
+   ===================================================================== */
+const SUB = {   // sub-munitions
+  cluster: { proj: 'cluster', explosion: { radius: 22, damage: 22, knock: 3.5 } },
+  bomb:    { proj: 'bomb', wind: true, explosion: { radius: 32, damage: 30, knock: 5 } },
+};
+function throwFrom(dev, power, maxSpeed) {
+  const a = dev.aimVec(), sp = Math.max(1.5, maxSpeed * power);
+  return { x: dev.x + a.x * 12, y: dev.y - 8 + a.y * 12, vx: a.x * sp, vy: a.y * sp };
+}
 const WEAPONS = {
   gitpush: {
-    name: 'Git Push', origin: 'Bazooka', type: 'projectile',
-    charge: true, maxSpeed: 15, wind: true, gravity: 1, trail: true,
-    explosion: { radius: 46, damage: 48, knock: 7.5 },
-    fire(dev, power) {
-      const a = dev.aimVec(), sp = Math.max(1.5, this.maxSpeed * power);
-      const ox = dev.x + a.x * 14, oy = dev.y - 8 + a.y * 14;
-      GAME.projectiles.push(new Projectile(this, dev, ox, oy, a.x * sp, a.y * sp));
-      AUDIO.launch();
-      GAME.onFired();
+    name: 'Git Push', origin: 'Bazooka', abbr: 'PUSH', color: '#f05a28', desc: 'Rakete, vom Wind beeinflusst.',
+    mode: 'charge', aim: true, wind: true, trail: true, ammo: Infinity, crate: false,
+    maxSpeed: 15, explosion: { radius: 46, damage: 48, knock: 7.5 },
+    fire(dev, { power }) { const s = throwFrom(dev, power, this.maxSpeed); GAME.addProjectile(new Projectile(this, dev, s.x, s.y, s.vx, s.vy)); AUDIO.launch(); },
+  },
+  merge: {
+    name: 'Merge-Granate', origin: 'Granate', abbr: 'MRG', color: '#3f9e4a', desc: 'Zünder 1–5 s (Tasten 1–5), springt ab.',
+    mode: 'charge', aim: true, fuse: true, ammo: Infinity, crate: true, proj: 'grenade', bounce: 0.5,
+    maxSpeed: 13, explosion: { radius: 44, damage: 45, knock: 7 },
+    fire(dev, { power, fuse }) { const s = throwFrom(dev, power, this.maxSpeed); GAME.addProjectile(new Projectile(this, dev, s.x, s.y, s.vx, s.vy, { fuse: fuse * 60 })); AUDIO.throw(); },
+  },
+  forkbomb: {
+    name: 'Fork Bomb', origin: 'Clusterbombe', abbr: 'FORK', color: '#b84ad9', desc: 'Zerplatzt in 5 Mini-Prozesse.',
+    mode: 'charge', aim: true, fuse: true, ammo: 3, crate: true, proj: 'fork', bounce: 0.45,
+    maxSpeed: 13, explosion: { radius: 30, damage: 25, knock: 5 },
+    fire(dev, { power, fuse }) { const s = throwFrom(dev, power, this.maxSpeed); GAME.addProjectile(new Projectile(this, dev, s.x, s.y, s.vx, s.vy, { fuse: fuse * 60 })); AUDIO.throw(); },
+    onExplode(p) {
+      for (let i = 0; i < 5; i++) GAME.addProjectile(new Projectile(SUB.cluster, p.owner, p.x, p.y - 4, (i - 2) * 1.4 + (Math.random() - 0.5), -4.5 - Math.random() * 2, { hitDevs: true }));
+      GAME.floater(p.x, p.y - 30, ':(){ :|:& };:', '#e3a8ff', 13);
     },
   },
+  rmrf: {
+    name: 'rm -rf /', origin: 'Heilige Handgranate', abbr: 'RM-RF', color: '#ffd23f', desc: 'Riesige Explosion. Der Chor singt "sudo".',
+    mode: 'charge', aim: true, ammo: 0, crate: true, proj: 'holy', bounce: 0.3,
+    maxSpeed: 12, explosion: { radius: 115, damage: 100, knock: 12 },
+    fire(dev, { power }) { const s = throwFrom(dev, power, this.maxSpeed); GAME.addProjectile(new Projectile(this, dev, s.x, s.y, s.vx, s.vy, { fuse: 200 })); AUDIO.throw(); },
+  },
+  flamewar: {
+    name: 'Flamewar', origin: 'Napalm', abbr: 'FLAME', color: '#ff6a1a', desc: 'Feuer brennt mehrere Sekunden und verteilt sich.',
+    mode: 'charge', aim: true, wind: true, ammo: 2, crate: true, proj: 'flame',
+    maxSpeed: 13, explosion: { radius: 18, damage: 10, knock: 2 },
+    fire(dev, { power }) { const s = throwFrom(dev, power, this.maxSpeed); GAME.addProjectile(new Projectile(this, dev, s.x, s.y, s.vx, s.vy)); AUDIO.throw(); },
+    onExplode(p) {
+      for (let i = 0; i < 16; i++) GAME.spawnFire(p.x, p.y - 4, (Math.random() - 0.5) * 5, -1 - Math.random() * 4, p.owner);
+      GAME.floater(p.x, p.y - 30, pick(['Tabs vs. Spaces!', 'Vim > Emacs!', 'Ist das REST?']), '#ffb08a', 13);
+    },
+  },
+  hotfix: {
+    name: 'Hotfix', origin: 'Schrotflinte', abbr: 'HFIX', color: '#c9c9c9', desc: '2 Schüsse pro Zug, trifft sofort.',
+    mode: 'instant', aim: true, shots: 2, ammo: Infinity, crate: true,
+    fire(dev) {
+      const a = dev.aimVec(), h = dev.hand();
+      const hit = raycast(GAME.terrain, h.x + a.x * 8, h.y + a.y * 8, a.x, a.y, 900, dev);
+      const end = hit || { x: h.x + a.x * 900, y: h.y + a.y * 900 };
+      GAME.effects.push(new Tracer(h.x + a.x * 10, h.y + a.y * 10, end.x, end.y));
+      if (hit) GAME.explode(hit.x, hit.y, 14, 25, 3.5, dev);
+      AUDIO.shot();
+    },
+  },
+  forcepush: {
+    name: 'Force Push', origin: 'Baseballschläger', abbr: 'FORCE', color: '#c58a4a', desc: 'Starker Rückstoß, kein Explosionsschaden.',
+    mode: 'instant', aim: true, ammo: 3, crate: true,
+    fire(dev) {
+      const a = dev.aimVec(), px = dev.x + dev.facing * 10, py = dev.y - 9;
+      let hitAny = false;
+      GAME.lastAttacker = dev;
+      for (const o of GAME.devs) {
+        if (o === dev || o.dead) continue;
+        if (Math.hypot(o.x - px, o.y - 9 - py) < 20) { o.launch(a.x * 10.5, a.y * 10.5 - 2, 'knock'); o.hurt(18, 'hit'); hitAny = true; }
+      }
+      for (const p of GAME.props) if (Math.hypot(p.x - px, p.y - 6 - py) < 20) p.kick(a.x * 9, a.y * 9 - 2);
+      GAME.lastAttacker = null;
+      GAME.floater(px, py - 20, 'git push --force', '#ffd23f', 13);
+      AUDIO.thwack(hitAny);
+    },
+  },
+  refactoring: {
+    name: 'Refactoring', origin: 'Kamikaze', abbr: 'REFAC', color: '#ff4b1a', desc: 'Der eigene Dev opfert sich in Zielrichtung.',
+    mode: 'instant', aim: true, ammo: 1, crate: true,
+    fire(dev) { const a = dev.aimVec(); dev.tool = { kind: 'kamikaze', ticks: 55, dx: a.x, dy: a.y, hit: new Set() }; dev.grounded = false; dev.say('Ich schreib das kurz neu.'); AUDIO.launch(); },
+  },
+  duck: {
+    name: 'Rubber Duck', origin: 'Schaf', abbr: 'DUCK', color: '#ffd23f', desc: 'Läuft los. Leertaste oder Klick: explodiert.',
+    mode: 'instant', aim: false, ammo: 1, crate: true,
+    fire(dev) { GAME.effects.push(new Duck(dev, dev.x + dev.facing * 8, dev.y, dev.facing)); AUDIO.quack(); dev.say('Erklär du es ihr.'); },
+  },
+  breaking: {
+    name: 'Breaking Change', origin: 'Dynamit', abbr: 'BREAK', color: '#c4161c', desc: 'Wird abgelegt, große Explosion nach 5 s.',
+    mode: 'instant', aim: false, retreatNow: true, ammo: 2, crate: true, proj: 'dynamite', bounce: 0.15,
+    explosion: { radius: 80, damage: 75, knock: 10 },
+    fire(dev) { GAME.addProjectile(new Projectile(this, dev, dev.x + dev.facing * 6, dev.y - 6, dev.facing * 0.6, -1, { fuse: 300 })); AUDIO.blip(0.5); },
+  },
+  airstrike: {
+    name: 'Management-Entscheidung', origin: 'Luftangriff', abbr: 'MGMT', color: '#c58cff', desc: 'Ziel per Mausklick, 5 Bomben von oben.',
+    mode: 'target', ammo: 1, crate: true,
+    fire(dev, { target }) {
+      const dir = dev.facing;
+      for (let i = 0; i < 5; i++) GAME.addProjectile(new Projectile(SUB.bomb, dev, target.x - dir * 150 + (i - 2) * 26, -80 - i * 6, dir * 3.2, 2, { hitDevs: true }));
+      GAME.floater(dev.x, dev.y - 40, 'Per Beschluss von oben!', '#e0c8ff', 13);
+      AUDIO.whistle();
+    },
+  },
+  monolith: {
+    name: 'Legacy-Monolith', origin: 'Betonesel', abbr: 'MONO', color: '#8a8f9c', desc: 'Ziel per Mausklick. Fällt mehrfach durchs Terrain.',
+    mode: 'target', ammo: 1, crate: true, proj: 'monolith', gravity: 1,
+    explosion: { radius: 70, damage: 50, knock: 9 },
+    fire(dev, { target }) { GAME.addProjectile(new Projectile(this, dev, target.x, -60, 0, 3)); AUDIO.whistle(); },
+    onImpact(p) {
+      p.hits++;
+      if (p.hits < 5) { GAME.explode(p.x, p.y, 40, 30, 6, p.owner); p.vy = Math.max(3, p.vy * 0.55); p.vx = 0; return true; }
+      return false;
+    },
+  },
+  reorg: {
+    name: 'Reorg', origin: 'Erdbeben', abbr: 'REORG', color: '#9e7a4a', desc: 'Alle rutschen, das Terrain wackelt.',
+    mode: 'instant', aim: false, ammo: 1, crate: true,
+    fire(dev) { GAME.effects.push(new Quake()); GAME.banner('Neues Organigramm ist raus. Alle rutschen.', '#ffd23f'); },
+  },
+  legacy: {
+    name: 'Legacy-Code', origin: 'Mine', abbr: 'LGCY', color: '#5a7a3a', desc: 'Wird platziert und nach 2 s scharf geschaltet.',
+    mode: 'instant', aim: false, retreatNow: true, ammo: 2, crate: true,
+    fire(dev) { const m = new Mine(dev.x + dev.facing * 10, dev.y - 2, 120); GAME.props.push(m); AUDIO.blip(0.4); },
+  },
+  deepdive: {
+    name: 'Deep Dive', origin: 'Bohrer', abbr: 'DIVE', color: '#888', desc: 'Gräbt senkrecht nach unten.',
+    mode: 'instant', aim: false, ammo: 3, crate: true, cratePool: true,
+    fire(dev) { dev.tool = { kind: 'drill', ticks: 200, hit: new Set() }; },
+  },
+  grep: {
+    name: 'Grep', origin: 'Lötlampe', abbr: 'GREP', color: '#ffb03b', desc: 'Gräbt waagerecht einen Tunnel.',
+    mode: 'instant', aim: false, ammo: 3, crate: true, cratePool: true,
+    fire(dev) { dev.tool = { kind: 'torch', ticks: 200, hit: new Set() }; },
+  },
+  workaround: {
+    name: 'Workaround', origin: 'Stahlträger', abbr: 'WKRD', color: '#9aa6b2', desc: 'Klick: Träger platzieren. ↑/↓ drehen.',
+    mode: 'target', ammo: 3, crate: true, cratePool: true, rotate: true,
+    fire(dev, { target }) {
+      if (GAME.devs.some(d => !d.dead && Math.hypot(d.x - target.x, d.y - 9 - target.y) < 40)) { GAME.floater(target.x, target.y - 10, 'Merge-Konflikt: da steht wer.', '#ff8a8a', 12); return false; }
+      GAME.terrain.stampGirder(target.x, target.y, GAME.girderAngle);
+      AUDIO.thwack(true);
+    },
+  },
+  lankabel: {
+    name: 'LAN-Kabel', origin: 'Ninja-Seil', abbr: 'LAN', color: '#3b7bd9', desc: 'Leertaste: Kabel schießen. ←/→ schwingen, ↑/↓ Länge, Leertaste/Enter: loslassen.',
+    mode: 'instant', aim: true, utility: true, airOk: true, ammo: 5, crate: true, cratePool: true,
+    fire(dev) {
+      const a = dev.aimVec(), h = dev.hand();
+      let x = h.x, y = h.y, hit = false;
+      for (let i = 0; i < 380; i++) { x += a.x; y += a.y; if (GAME.terrain.solid(x, y)) { hit = true; break; } }
+      if (!hit) { GAME.floater(dev.x, dev.y - 40, 'Kein Link.', '#aaa', 12); AUDIO.blip(0.4); return false; }
+      dev.rope = { ax: x, ay: y, len: Math.max(16, Math.hypot(x - h.x, y - h.y)) };
+      dev.grounded = false; dev.airMode = 'rope'; dev.jet = null;
+      AUDIO.tick();
+    },
+  },
+  kaffee: {
+    name: 'Kaffee-Boost', origin: 'Jetpack', abbr: 'KAFFE', color: '#6b4a2a', desc: '↑ Schub, ←/→ lenken. Leertaste: aus.',
+    mode: 'instant', aim: false, utility: true, airOk: true, ammo: 2, crate: true, cratePool: true,
+    fire(dev) { dev.jet = { fuel: 420 }; dev.rope = null; dev.launch(dev.vx, -1.5, 'jet'); dev.say('Dritte Tasse. Los!'); },
+  },
+  homeoffice: {
+    name: 'Homeoffice', origin: 'Teleport', abbr: 'HOME', color: '#3fe0e0', desc: 'Klick auf einen freien Zielpunkt.',
+    mode: 'target', ammo: 2, crate: true, cratePool: true,
+    fire(dev, { target }) {
+      const t = GAME.terrain, x = Math.round(target.x), y = Math.round(target.y + 9);
+      if (PHYSICS.bodyHits(t, x, y) || y > t.devnullY - 10 || x < 5 || x > t.w - 5) { GAME.floater(target.x, target.y, '403 Forbidden', '#ff8a8a', 13); AUDIO.blip(0.4); return false; }
+      for (let i = 0; i < 20; i++) GAME.particle({ x: dev.x, y: dev.y - 9, vx: (Math.random() - 0.5) * 3, vy: (Math.random() - 0.5) * 3, life: 30, size: 3, color: '#3fe0e0', kind: 'fire' });
+      dev.x = x; dev.y = y; dev.rope = null; dev.launch(0, 0, 'fall');
+      dev.say('VPN steht.'); AUDIO.teleport();
+    },
+  },
+  meeting: {
+    name: 'Bin im Meeting', origin: 'Zug aussetzen', abbr: 'MEET', color: '#666', desc: 'Setzt den Zug aus.',
+    mode: 'instant', aim: false, endsTurn: true, ammo: Infinity, crate: false,
+    fire(dev) { dev.say('Bin im Meeting.'); },
+  },
+  kuendigung: {
+    name: 'Kündigung', origin: 'Aufgeben', abbr: 'QUIT', color: '#eee', desc: 'Das Team gibt auf.',
+    mode: 'instant', aim: false, endsTurn: true, ammo: Infinity, crate: false,
+    fire(dev) { GAME.surrender(GAME.teamOf(dev)); },
+  },
 };
+for (const [k, w] of Object.entries(WEAPONS)) w.key = k;
+// menu layout (rows)
+const WEAPON_GRID = [
+  ['gitpush', 'merge', 'forkbomb', 'rmrf', 'flamewar'],
+  ['hotfix', 'forcepush', 'refactoring', 'duck', 'breaking'],
+  ['airstrike', 'monolith', 'reorg', 'legacy', 'deepdive'],
+  ['grep', 'workaround', 'lankabel', 'kaffee', 'homeoffice'],
+  ['meeting', 'kuendigung'],
+];
 
 /* =====================================================================
    AI  (M4 – ballistic simulation, difficulty levels)
@@ -779,8 +1406,9 @@ const CAMERA = {
   setFree() { this.free = true; },
   follow() { this.free = false; },
   clampPos() {
-    this.x = clamp(this.x, 0, CONFIG.WORLD_W - CONFIG.VIEW_W);
-    this.y = clamp(this.y, -260, CONFIG.WORLD_H - CONFIG.VIEW_H);
+    const t = GAME.terrain, ww = t ? t.w : CONFIG.WORLD_W, wh = t ? t.h : CONFIG.WORLD_H;
+    this.x = clamp(this.x, 0, Math.max(0, ww - CONFIG.VIEW_W));
+    this.y = clamp(this.y, -260, wh - CONFIG.VIEW_H);
   },
   snapTo(px, py) { this.x = px - CONFIG.VIEW_W / 2; this.y = py - CONFIG.VIEW_H / 2; this.clampPos(); },
   update(target) {
@@ -838,7 +1466,8 @@ const UI = {
       g.fillStyle = '#fff'; const by = top - 34 + Math.sin(GAME.tick / 8) * 2;
       g.fillRect(x - 3, by, 7, 2); g.fillRect(x - 2, by + 2, 5, 1); g.fillRect(x - 1, by + 3, 3, 1);
     }
-    if (isActive && d.grounded && GAME.canFire()) {
+    if (d.jet) { g.fillStyle = '#000'; g.fillRect(x - 13, top - 7, 3, 16); g.fillStyle = '#c08a4a'; const fh = Math.round(14 * d.jet.fuel / 420); g.fillRect(x - 12, top + 8 - fh, 1, fh); }
+    if (isActive && GAME.canFire() && GAME.weapon().aim && !d.rope) {
       const a = d.aimVec(), cx = Math.round(d.x + a.x * 62), cy = Math.round(d.y - 8 + a.y * 62);
       g.strokeStyle = '#ff3b3b'; g.lineWidth = 2;
       g.beginPath(); g.arc(cx, cy, 6, 0, Math.PI * 2); g.stroke();
@@ -875,7 +1504,11 @@ const UI = {
     // top-center: Klimaanlage (wind, active in M3)
     this.panel(g, W / 2 - 120, 10, 240, 26);
     const w = GAME.wind;
-    this.text(g, w === 0 ? 'Klimaanlage: aus' : `Klimaanlage: ${w > 0 ? '>>' : '<<'} ${Math.abs(w).toFixed(1)}`, W / 2, 28, { size: 13, align: 'center', color: '#9fd8ff', shadow: false });
+    this.text(g, 'Klimaanlage', W / 2 - 110, 28, { size: 12, color: '#9fd8ff', shadow: false });
+    g.fillStyle = '#1a2230'; g.fillRect(W / 2 - 20, 17, 130, 12); g.fillStyle = '#555'; g.fillRect(W / 2 + 44, 15, 1, 16);
+    const ww = Math.round(Math.abs(w) * 64);
+    for (let i = 0; i < ww; i += 4) { g.fillStyle = ((i + (GAME.tick >> 1) * Math.sign(w)) >> 2) & 1 ? '#9fd8ff' : '#4f8cff'; g.fillRect(w > 0 ? W / 2 + 45 + i : W / 2 + 41 - i, 19, 3, 8); }
+    if (w === 0) this.text(g, 'aus', W / 2 + 44, 27, { size: 10, align: 'center', color: '#888', shadow: false });
     // top-right: fps
     this.panel(g, W - 110, 10, 100, 26);
     this.text(g, `${GAME.fps|0} fps`, W - 60, 28, { size: 13, align: 'center', color: '#888', shadow: false });
@@ -891,9 +1524,12 @@ const UI = {
       const frozen = GAME.state === 'flight' || GAME.state === 'settle';
       this.text(g, frozen ? '--' : String(secs), 52, H - 17, { size: 24, align: 'center', bold: true, shadow: false,
         color: urgent ? ((GAME.tick >> 3) & 1 ? '#ff4040' : '#fff') : retreat ? '#ffd23f' : '#fff' });
-      this.panel(g, 100, H - 58, 300, 48);
+      this.panel(g, 100, H - 58, 330, 48);
       this.text(g, `${d.name} [${d.team.name}]`, 110, H - 38, { size: 14, color: d.team.color, bold: true, shadow: false });
-      this.text(g, `Nerven: ${Math.max(0, Math.round(d.nerves))}   Waffe: ${GAME.weapon.name}`, 110, H - 19, { size: 13, color: '#ddd', shadow: false });
+      const w = GAME.weapon(), am = GAME.ammoOf(GAME.activeTeam(), w);
+      let extra = w.fuse ? `  Zünder ${GAME.fuse}s` : w.shots > 1 ? `  Schuss ${Math.min(GAME.shotsFired + 1, w.shots)}/${w.shots}` : '';
+      if (w.rotate) extra = `  ${Math.round(GAME.girderAngle * 180 / Math.PI) % 360}°`;
+      this.text(g, `Nerven ${Math.max(0, Math.round(d.nerves))} · ${w.name} [${am === Infinity ? '∞' : am}]${extra}`, 110, H - 19, { size: 12, color: '#ddd', shadow: false });
     }
     // bottom-center: team nerve bars
     const teams = GAME.teams, bw = 200, rowH = 16, th = teams.length * rowH + 10;
@@ -912,12 +1548,13 @@ const UI = {
     if (this.showHelp) {
       const lines = [
         '←/→ laufen   Enter Sprung   Backspace Salto',
-        '↑/↓ zielen   Leertaste halten/loslassen: Git Push',
+        '↑/↓ zielen   Leertaste: feuern (halten = Kraft)',
+        'Tab/Rechtsklick: Waffen   1–5: Zünder   Klick: Ziel',
         'Maus-Drag/-Rand: Kamera   C: Kamera zurück',
         'R: neues Match   P: Pause   H: Hilfe aus/an',
       ];
-      this.panel(g, W - 410, H - 92, 400, 82);
-      lines.forEach((l, i) => this.text(g, l, W - 398, H - 72 + i * 18, { size: 12, color: '#c9d1d9', shadow: false }));
+      this.panel(g, W - 410, H - 110, 400, 100);
+      lines.forEach((l, i) => this.text(g, l, W - 398, H - 90 + i * 18, { size: 12, color: '#c9d1d9', shadow: false }));
     }
     if (CAMERA.free) this.text(g, '[freie Kamera – C oder bewegen zum Zurückspringen]', W / 2, 66, { size: 12, align: 'center', color: '#ffd23f' });
 
@@ -934,16 +1571,73 @@ const UI = {
     const b = GAME.banners[0];
     if (b && GAME.state !== 'over') {
       g.globalAlpha = clamp(b.ticks / 20, 0, 1);
-      this.panel(g, W / 2 - 320, H / 2 - 80, 640, 40, 0.85);
-      this.text(g, b.text, W / 2, H / 2 - 54, { size: 16, align: 'center', color: b.color || '#ff8a8a', bold: true, shadow: false });
+      this.panel(g, W / 2 - 320, 136, 640, 36, 0.85);
+      this.text(g, b.text, W / 2, 160, { size: 16, align: 'center', color: b.color || '#ff8a8a', bold: true, shadow: false });
       g.globalAlpha = 1;
     }
+    if (GAME.menuOpen) this.drawWeaponMenu(g);
     if (GAME.state === 'over') this.drawPostmortem(g);
     if (GAME.paused) {
       g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(0, 0, W, H);
       this.text(g, '|| PAUSE – "Bin kurz im Meeting"', W / 2, H / 2, { size: 22, align: 'center', color: '#fff', bold: true });
       this.text(g, 'P zum Fortsetzen', W / 2, H / 2 + 28, { size: 14, align: 'center', color: '#aaa' });
     }
+  },
+
+  // ---- weapon menu (grid) ----
+  menuGeom() {
+    const tw = 64, th = 46, gap = 4, cols = 5;
+    const w = cols * (tw + gap) + 16, h = WEAPON_GRID.length * (th + gap) + 74;
+    return { x: CONFIG.VIEW_W - w - 14, y: 60, w, h, tw, th, gap };
+  },
+  menuHit(px, py) {
+    const m = this.menuGeom();
+    if (px < m.x || px > m.x + m.w || py < m.y || py > m.y + m.h) return 'outside';
+    for (let r = 0; r < WEAPON_GRID.length; r++) for (let c = 0; c < WEAPON_GRID[r].length; c++) {
+      const tx = m.x + 8 + c * (m.tw + m.gap), ty = m.y + 28 + r * (m.th + m.gap);
+      if (px >= tx && px < tx + m.tw && py >= ty && py < ty + m.th) return WEAPON_GRID[r][c];
+    }
+    return null;
+  },
+  drawWeaponMenu(g) {
+    const m = this.menuGeom(), tm = GAME.activeTeam(), mouse = INPUT.mouse;
+    this.panel(g, m.x, m.y, m.w, m.h, 0.92);
+    this.text(g, '> ls ./waffen/', m.x + 10, m.y + 19, { size: 13, color: '#7dffa8', shadow: false });
+    let hoverKey = WEAPON_GRID[GAME.menuCursor.r][GAME.menuCursor.c];
+    const mh = this.menuHit(mouse.x, mouse.y);
+    if (mh && mh !== 'outside') hoverKey = mh;
+    WEAPON_GRID.forEach((row, r) => row.forEach((key, c) => {
+      const w = WEAPONS[key], tx = m.x + 8 + c * (m.tw + m.gap), ty = m.y + 28 + r * (m.th + m.gap);
+      const am = GAME.ammoOf(tm, w), off = am <= 0;
+      g.fillStyle = key === hoverKey ? '#2a3a2e' : '#151a24'; g.fillRect(tx, ty, m.tw, m.th);
+      g.fillStyle = off ? '#333' : w.color; g.fillRect(tx, ty, m.tw, 3);
+      if (key === tm.weapon) { g.strokeStyle = '#7dffa8'; g.lineWidth = 2; g.strokeRect(tx + 1, ty + 1, m.tw - 2, m.th - 2); }
+      this.text(g, w.abbr, tx + m.tw / 2, ty + 25, { size: 13, align: 'center', bold: true, color: off ? '#555' : '#e6e6e6', shadow: false });
+      this.text(g, am === Infinity ? '∞' : String(am), tx + m.tw - 5, ty + m.th - 5, { size: 10, align: 'right', color: off ? '#555' : '#9fd8ff', shadow: false });
+    }));
+    const hw = WEAPONS[hoverKey];
+    const by = m.y + m.h - 40;
+    this.text(g, `${hw.name}  (${hw.origin})`, m.x + 10, by + 4, { size: 12, color: hw.color, bold: true, shadow: false });
+    g.font = `11px ${CONFIG.FONT_MONO}`;
+    const words = hw.desc.split(' '); let line = '', ly = by + 20;
+    for (const wd of words) { if (g.measureText(line + wd).width > m.w - 20) { this.text(g, line, m.x + 10, ly, { size: 11, color: '#bbb', shadow: false }); line = ''; ly += 13; } line += wd + ' '; }
+    this.text(g, line, m.x + 10, ly, { size: 11, color: '#bbb', shadow: false });
+  },
+
+  // targeting cursor for mouse-targeted weapons (world space)
+  drawTargeting(g) {
+    const w = GAME.weapon(), d = GAME.active;
+    if (!d || !GAME.canFire(w) || w.mode !== 'target' || !INPUT.mouse.inside) return;
+    const mx = Math.round(INPUT.mouse.x + CAMERA.x), my = Math.round(INPUT.mouse.y + CAMERA.y);
+    if (w.key === 'workaround') {
+      g.save(); g.translate(mx, my); g.rotate(GAME.girderAngle);
+      g.fillStyle = 'rgba(154,166,178,0.55)'; g.fillRect(-36, -4, 72, 8); g.restore();
+      return;
+    }
+    g.strokeStyle = w.color; g.lineWidth = 2;
+    g.beginPath(); g.arc(mx, my, 10, 0, Math.PI * 2); g.moveTo(mx - 16, my); g.lineTo(mx + 16, my); g.moveTo(mx, my - 16); g.lineTo(mx, my + 16); g.stroke();
+    if (w.key === 'airstrike') { g.fillStyle = w.color; for (let i = 0; i < 3; i++) g.fillRect(mx + d.facing * (20 + i * 8), my - 30, 4, 2); }
+    if (w.key === 'homeoffice') { g.strokeStyle = 'rgba(63,224,224,0.7)'; g.strokeRect(mx - 5.5, my - 8.5, 10, 17); }
   },
 
   // M2 draft of the victory screen (full version in M5)
@@ -985,16 +1679,43 @@ const MENUS = { /* placeholder */ };
 const GAME = {
   seed: 0, theme: THEMES.office, terrain: null, match: null,
   devs: [], teams: [], projectiles: [], particles: [], floaters: [],
-  active: null, turnTeam: -1, weapon: WEAPONS.gitpush,
-  charging: false, power: 0, wind: 0,
+  props: [], effects: [], fires: [], timers: [],
+  active: null, turnTeam: -1,
+  charging: false, power: 0, wind: 0, fuse: 3, girderAngle: 0,
   // turn state machine: 'turn' -> (fire) 'flight' -> 'retreat' -> 'settle' -> next 'turn' ... 'over'
-  state: 'turn', timer: 0, fired: false, turnHurt: false, settleTicks: 0,
-  round: 1, deadline: false, result: null,
+  state: 'turn', timer: 0, fired: false, shotsFired: 0, turnHurt: false, settleTicks: 0,
+  round: 1, deadline: false, result: null, lastAttacker: null,
+  menuOpen: false, menuCursor: { r: 0, c: 0 }, ctl: null,
   tick: 0, fps: 60, paused: false,
   announce: null, banners: [],
 
   activeDev() { return this.active; },
-  canFire() { return this.state === 'turn' && !this.fired && this.active && !this.active.dead; },
+  activeTeam() { return this.teams[this.turnTeam] || null; },
+  teamOf(d) { return this.teams.find(t => t.key === d.teamKey); },
+  weapon() { const tm = this.activeTeam(); return WEAPONS[tm ? tm.weapon : 'gitpush']; },
+  ammoOf(tm, w) { return tm ? (tm.ammo[w.key] ?? 0) : 0; },
+  canFire(w = this.weapon()) {
+    const d = this.active, tm = this.activeTeam();
+    if (this.state !== 'turn' || this.menuOpen || !d || d.dead || d.tool) return false;
+    if (this.shotsFired >= (w.shots || 1) || this.ammoOf(tm, w) <= 0) return false;
+    if (this.shotsFired > 0 && tm.lockedWeapon && tm.lockedWeapon !== w.key) return false;
+    return d.grounded || !!w.airOk;
+  },
+  addProjectile(p) { this.projectiles.push(p); },
+  later(ticks, fn) { this.timers.push({ ticks, fn }); },
+  spawnFire(x, y, vx, vy, owner) {
+    if (this.fires.length < 160) this.fires.push({ x, y, vx, vy, life: 200 + Math.random() * 140, stuck: false, owner });
+  },
+  rollWind() { this.wind = Math.round((Math.random() * 2 - 1) * this.match.windMax * 10) / 10; },
+
+  startAmmo(mode) {
+    const a = {};
+    for (const w of Object.values(WEAPONS)) {
+      const basic = w.key === 'gitpush' || w.key === 'meeting' || w.key === 'kuendigung';
+      a[w.key] = mode === 'infinite' ? Infinity : mode === 'crates' ? (basic ? Infinity : 0) : w.ammo;
+    }
+    return a;
+  },
 
   newMatch(seed, match = this.match) {
     this.match = match;
@@ -1008,30 +1729,45 @@ const GAME = {
     this.terrain.generate(this.seed, this.theme);
     this.terrain.devnullY = this.terrain.h - CONFIG.DEVNULL_OFFSET;
     this.projectiles = []; this.particles = []; this.floaters = []; this.banners = [];
-    this.charging = false; this.power = 0; AUDIO.chargeStop();
+    this.props = []; this.effects = []; this.fires = []; this.timers = [];
+    this.charging = false; this.power = 0; AUDIO.chargeStop(); this.menuOpen = false;
     this.state = 'turn'; this.active = null;
     this.round = 1; this.roundTurns = 0; this.roundSize = 0; this.deadline = false; this.result = null; this.paused = false;
 
-    // teams + devs, spawned with spacing (seeded)
     const rnd = mulberry32(this.seed ^ 0xBEEF);
     this.devs = []; this.teams = [];
     for (const key of match.teams) {
       const def = TEAMS[key];
-      const tm = { key, def, devs: [], next: 0, alive: true };
-      for (let i = 0; i < match.devsPerTeam; i++) {
-        const d = new Dev(def.devs[i % def.devs.length], key, 0, 0);
-        d.stats = { dmg: 0, self: 0 };
-        tm.devs.push(d);
-      }
+      const tm = { key, def, devs: [], next: 0, alive: true, ammo: this.startAmmo(match.ammo), weapon: 'gitpush', ai: (match.ai && match.ai[key]) || null };
+      for (let i = 0; i < match.devsPerTeam; i++) tm.devs.push(new Dev(def.devs[i % def.devs.length], key));
       this.teams.push(tm);
     }
-    // interleave spawns so teams are mixed across the map
     for (let i = 0; i < match.devsPerTeam; i++) for (const tm of this.teams) {
       const d = tm.devs[i]; this.spawnDev(d, rnd); d.facing = d.x < this.terrain.w / 2 ? 1 : -1; this.devs.push(d);
     }
+    // Legacy-Code mines and Server-Racks
+    for (let i = 0; i < match.mines; i++) { const s = this.findSpot(rnd, 70); if (s) this.props.push(new Mine(s.x, s.y)); }
+    for (let i = 0; i < match.barrels; i++) { const s = this.findSpot(rnd, 60); if (s) this.props.push(new Barrel(s.x, s.y)); }
+    for (const p of this.props) p.grounded = true;
+
     this.turnTeam = Math.floor(rnd() * this.teams.length) - 1;
     this.nextTurn(true);
     CAMERA.snapTo(this.active.x, this.active.y);
+  },
+
+  // free surface spot away from devs and props
+  findSpot(rnd, minDist) {
+    const t = this.terrain;
+    for (let tries = 0; tries < 300; tries++) {
+      const x = Math.round(t.w * (0.08 + rnd() * 0.84));
+      let y = 0;
+      while (y < t.h && !t.solid(x, y)) y++;
+      if (y >= t.devnullY - 30 || t.solid(x - 6, y - 4) || t.solid(x + 6, y - 4)) continue;
+      if (this.devs.some(o => Math.hypot(o.x - x, o.y - y) < minDist)) continue;
+      if (this.props.some(o => Math.hypot(o.x - x, o.y - y) < 40)) continue;
+      return { x, y };
+    }
+    return null;
   },
 
   spawnDev(d, rnd = Math.random) {
@@ -1056,28 +1792,36 @@ const GAME = {
     if (this.checkWin()) return;
     const n = this.teams.length;
     let idx = this.turnTeam;
-    // a round = every living team had one turn
     if (!first && ++this.roundTurns >= this.roundSize) this.newRound();
+    if (this.state === 'over') return;
     if (first || this.roundTurns === 0) this.roundSize = this.teams.filter(t => t.alive).length;
     for (let k = 0; k < n; k++) {
       idx = (idx + 1) % n;
       if (this.teams[idx].alive) break;
     }
-    if (this.state === 'over') return;   // newRound may end the match (Deadline flood)
     this.turnTeam = idx;
     const tm = this.teams[idx];
-    // next living dev of this team (round-robin)
     let dev = null;
     for (let k = 0; k < tm.devs.length; k++) {
       const c = tm.devs[(tm.next + k) % tm.devs.length];
       if (!c.dead) { dev = c; tm.next = (tm.next + k + 1) % tm.devs.length; break; }
     }
     this.active = dev;
-    this.state = 'turn'; this.fired = false; this.turnHurt = false;
+    this.state = 'turn'; this.fired = false; this.shotsFired = 0; this.turnHurt = false; tm.lockedWeapon = null;
+    if (this.ammoOf(tm, WEAPONS[tm.weapon]) <= 0) tm.weapon = 'gitpush';
     this.timer = this.match.turnTime * CONFIG.TICK_HZ;
-    this.charging = false; AUDIO.chargeStop();
+    this.charging = false; AUDIO.chargeStop(); this.menuOpen = false;
+    this.rollWind();
+    // Jira-Tickets fall from the sky
+    if (!first && Math.random() < this.match.crateChance && this.props.filter(p => p instanceof Crate).length < 6) {
+      const r = Math.random(), type = r < 0.5 ? 'weapon' : r < 0.8 ? 'health' : 'utility';
+      this.props.push(new Crate(this.terrain.w * (0.1 + Math.random() * 0.8), -30, type));
+      this.banner(pick(QUIPS.crate), '#9fd8ff');
+    }
     CAMERA.follow();
     this.announce = { text: `git checkout turn/${tm.key}`, sub: `Switched to branch 'turn/${tm.key}' – ${dev.name} ist dran`, t: 0, ticks: 200 };
+    AUDIO.turnJingle();
+    if (AI.onTurnStart) AI.onTurnStart(this, tm, dev);
   },
 
   newRound() {
@@ -1086,7 +1830,7 @@ const GAME = {
     if (this.round > M.deadlineRound) {
       if (!this.deadline) {
         this.deadline = true;
-        for (const d of this.devs) if (!d.dead) { d.nerves = 1; }
+        for (const d of this.devs) if (!d.dead) d.nerves = 1;
         this.banner('DEADLINE! Alle Nerven auf 1. /dev/null steigt.', '#ff6b6b');
         this.shake(10);
       }
@@ -1097,15 +1841,34 @@ const GAME = {
     }
   },
 
-  onFired() { this.fired = true; this.state = 'flight'; },
+  fireWeapon(w, ctx = {}) {
+    const d = this.active, tm = this.activeTeam();
+    if (this.ammoOf(tm, w) <= 0) return;
+    const res = w.fire(d, { power: ctx.power ?? 1, fuse: this.fuse, target: ctx.target });
+    if (res === false) return;
+    if (tm.ammo[w.key] !== Infinity) tm.ammo[w.key]--;
+    d.stats.shots++;
+    if (w.utility) return;
+    this.shotsFired++; tm.lockedWeapon = w.key;
+    CAMERA.follow();
+    if (w.endsTurn) { this.endTurn(); return; }
+    if (this.shotsFired < (w.shots || 1)) return;
+    this.fired = true;
+    if (w.retreatNow) { this.state = 'retreat'; this.timer = (this.match.retreatTime + 1) * CONFIG.TICK_HZ; }
+    else this.state = 'flight';
+  },
+
+  surrender(tm) {
+    for (const d of tm.devs) if (!d.dead) { d.dead = true; d.nerves = 0; d.bubble = null; d.grave = { x: Math.round(d.x), y: Math.round(d.y), vy: 0, flag: true }; }
+    this.banner(`Team ${tm.def.name}: "Neue Herausforderung gesucht."`, '#eee');
+    this.refreshTeams();
+  },
 
   onDevHurt(d, amount, source) {
-    // stats
     if (this.lastAttacker && source !== 'fall') {
       if (this.lastAttacker === d) d.stats.self += amount;
       else this.lastAttacker.stats.dmg += amount;
     }
-    // damage to the active dev ends the turn (Worms rule)
     if (d === this.active) {
       this.turnHurt = true;
       if (this.state === 'turn' || this.state === 'retreat') this.endTurn();
@@ -1114,7 +1877,9 @@ const GAME = {
 
   endTurn() {
     if (this.state === 'settle' || this.state === 'over') return;
-    this.charging = false; AUDIO.chargeStop();
+    this.charging = false; AUDIO.chargeStop(); this.menuOpen = false;
+    const d = this.active;
+    if (d && !d.dead) { if (d.rope) d.releaseRope(); if (d.jet) { d.jet = null; if (!d.grounded) d.airMode = 'fall'; } }
     this.state = 'settle'; this.settleTicks = 0;
   },
 
@@ -1133,9 +1898,9 @@ const GAME = {
     }
     this.result = { winner, losers: this.teams.filter(t => t !== winner), mvp, selfie, quote: pick(QUIPS.win) };
     this.state = 'over'; this.active = winner ? winner.devs.find(d => !d.dead) : null;
-    this.charging = false; AUDIO.chargeStop();
+    this.charging = false; AUDIO.chargeStop(); this.menuOpen = false;
     if (winner) for (const d of winner.devs) if (!d.dead) d.say(pick(['Nicht meine Schuld!', 'Ich schreib das Postmortem.', 'Ship it!']), 400);
-    AUDIO.tone(523, 0.15, 'square', 0.1); setTimeout(() => AUDIO.tone(659, 0.15, 'square', 0.1), 150); setTimeout(() => AUDIO.tone(784, 0.3, 'square', 0.1), 300);
+    AUDIO.victory();
     return true;
   },
 
@@ -1143,11 +1908,12 @@ const GAME = {
 
   killDev(d, cause) {
     if (d.dead) return;
-    d.dead = true; d.nerves = 0; d.bubble = null;
+    d.dead = true; d.nerves = 0; d.bubble = null; d.rope = null; d.jet = null; d.tool = null;
+    if (this.lastAttacker && this.lastAttacker !== d) this.lastAttacker.stats.kills++;
     d.grave = cause === 'devnull' ? null : { x: Math.round(d.x), y: Math.round(d.y), vy: 0 };
-    const list = cause === 'devnull' ? QUIPS.devnull : QUIPS.death;
+    const list = QUIPS[cause] || QUIPS.death;
     this.banner(pick(list).replace('{n}', d.name));
-    if (cause === 'devnull') this.devnullSplash(d.x); else this.explodeFx(d.x, d.y - 8, 14, true);
+    if (cause === 'devnull') this.devnullSplash(d.x); else if (cause !== 'refactor') this.explodeFx(d.x, d.y - 8, 14, true);
     if (d === this.active) this.turnHurt = true;
     this.refreshTeams();
     const lastTeamStanding = this.teams.filter(t => t.alive).length <= 1;
@@ -1160,7 +1926,7 @@ const GAME = {
     if (!CONFIG.PARTICLES || this.particles.length >= CONFIG.MAX_PARTICLES) return;
     p.max = p.life; this.particles.push(p);
   },
-  floater(x, y, text, color, size = 14) { this.floaters.push({ x, y, text, color, ticks: 70, size }); },
+  floater(x, y, text, color, size = 14) { this.floaters.push({ x, y, text, color, ticks: 80, size }); },
 
   explodeFx(x, y, r, quiet = false) {
     for (let i = 0; i < r * 0.8; i++) {
@@ -1177,7 +1943,7 @@ const GAME = {
 
   explode(x, y, r, dmg, knock, owner) {
     const t = this.terrain;
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < Math.min(40, 10 + r * 0.4); i++) {
       const a = Math.random() * Math.PI * 2, rr = Math.random() * r;
       const c = t.colorAt(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
       if (!c) continue;
@@ -1188,9 +1954,10 @@ const GAME = {
     this.explodeFx(x, y, r);
     this.shake(r * 0.28);
     AUDIO.explosion(r);
-    if (Math.random() < 0.6) this.floater(x, y - r * 0.6, pick(QUIPS.boom), '#ffd23f', 16);
+    if (r >= 40 && Math.random() < 0.5) this.floater(x, y - r * 0.6, pick(QUIPS.boom), '#ffd23f', 16);
 
-    this.lastAttacker = owner || null;
+    const prevAttacker = this.lastAttacker;
+    this.lastAttacker = owner || prevAttacker || null;
     for (const d of this.devs) {
       if (d.dead) continue;
       const c = d.center(), dx = c.x - x, dy = c.y - y, dist = Math.hypot(dx, dy);
@@ -1198,10 +1965,19 @@ const GAME = {
       if (dist > reach) continue;
       const k = 1 - dist / reach;
       const nx = dist > 0.01 ? dx / dist : 0, ny = dist > 0.01 ? dy / dist : -1;
+      if (d.tool && d.tool.kind === 'kamikaze') continue;
       d.launch(nx * knock * k, Math.min(ny * knock * k, 0) - knock * k * 0.6, 'knock');
       d.hurt(dmg * (0.35 + 0.65 * k), d === owner ? 'self' : 'hit');
     }
-    this.lastAttacker = null;
+    for (const p of this.props) {
+      if (p.dead) continue;
+      const dx = p.x - x, dy = p.y - 6 - y, dist = Math.hypot(dx, dy), reach = r + 12;
+      if (dist > reach) continue;
+      const k = 1 - dist / reach;
+      p.kick((dist > 0.01 ? dx / dist : 0) * knock * k, -knock * k * 0.8);
+      if (p.onExplosion) p.onExplosion(x, y, r, dmg * k);
+    }
+    this.lastAttacker = prevAttacker;
   },
 
   devnullSplash(x) {
@@ -1212,9 +1988,70 @@ const GAME = {
     AUDIO.splash();
   },
 
+  busy() {
+    return this.projectiles.length > 0 || this.effects.some(e => e.blocking) || this.devs.some(d => d.tool && !d.dead)
+      || this.timers.length > 0 || this.fires.length > 0 || this.props.some(p => !p.dead && p.moving() && !p.parachute);
+  },
   allSettled() {
-    if (this.projectiles.length) return false;
+    if (this.busy()) return false;
     return this.devs.every(d => d.dead ? !d.grave || d.grave.vy === 0 : d.grounded);
+  },
+
+  // ---- controls: human (keyboard/mouse) or AI (M4) ----
+  getControls(tm) {
+    if (tm && tm.ai && AI.controls) return AI.controls(this, tm);
+    const I = INPUT;
+    const clickL = I.clicks.find(c => c.button === 0) || null;
+    let fuse = null;
+    for (let k = 1; k <= 5; k++) if (I.wasPressed('Digit' + k) || I.wasPressed('Numpad' + k)) fuse = k;
+    return {
+      left: I.isDown('ArrowLeft'), right: I.isDown('ArrowRight'), up: I.isDown('ArrowUp'), down: I.isDown('ArrowDown'),
+      leftP: I.wasPressed('ArrowLeft'), rightP: I.wasPressed('ArrowRight'), upP: I.wasPressed('ArrowUp'), downP: I.wasPressed('ArrowDown'),
+      jump: I.wasPressed('Enter') || I.wasPressed('NumpadEnter'), flip: I.wasPressed('Backspace'),
+      fireDown: I.isDown('Space'), firePressed: I.wasPressed('Space'),
+      fuse, menu: I.wasPressed('Tab') || I.clicks.some(c => c.button === 2),
+      screenClick: clickL, click: clickL ? { x: clickL.x + CAMERA.x, y: clickL.y + CAMERA.y } : null,
+    };
+  },
+
+  selectWeapon(key) {
+    const tm = this.activeTeam(), w = WEAPONS[key];
+    if (!w || this.ammoOf(tm, w) <= 0) { AUDIO.blip(0.4); return false; }
+    tm.weapon = key; this.menuOpen = false; AUDIO.blip(1.4);
+    return true;
+  },
+
+  updateMenu(ctl) {
+    const cur = this.menuCursor;
+    if (ctl.leftP) cur.c--; if (ctl.rightP) cur.c++; if (ctl.upP) cur.r--; if (ctl.downP) cur.r++;
+    cur.r = clamp(cur.r, 0, WEAPON_GRID.length - 1); cur.c = clamp(cur.c, 0, WEAPON_GRID[cur.r].length - 1);
+    if (ctl.jump || ctl.firePressed) this.selectWeapon(WEAPON_GRID[cur.r][cur.c]);
+    if (ctl.screenClick) {
+      const hit = UI.menuHit(ctl.screenClick.x, ctl.screenClick.y);
+      if (hit === 'outside') this.menuOpen = false;
+      else if (hit) this.selectWeapon(hit);
+    }
+  },
+
+  updateFires(t) {
+    for (const f of this.fires) {
+      f.life--;
+      if (!f.stuck) {
+        f.vy = Math.min(f.vy + CONFIG.GRAVITY * 0.7, 6); f.vx += this.wind * 0.01;
+        const nx = f.x + f.vx, ny = f.y + f.vy;
+        if (t.solid(nx, ny)) { if (t.solid(f.x, ny)) { f.stuck = true; f.vx = 0; f.vy = 0; } else f.vx *= -0.3; }
+        else { f.x = nx; f.y = ny; }
+      } else if (!t.solid(f.x, f.y + 1)) { f.stuck = false; f.vy = 0; }
+      if (f.y > t.devnullY || f.x < -50 || f.x > t.w + 50) f.life = 0;
+      if (f.stuck && (f.life | 0) % 45 === 0) t.carve(f.x, f.y, 3);
+      for (const d of this.devs) {
+        if (d.dead || this.tick - d.lastFireHurt < 15 || !PHYSICS.pointInDev(d, f.x, f.y, 3)) continue;
+        d.lastFireHurt = this.tick;
+        const prev = this.lastAttacker; this.lastAttacker = f.owner; d.hurt(3, 'fire'); this.lastAttacker = prev;
+      }
+      for (const p of this.props) if (p instanceof Barrel && !p.dead && Math.abs(p.x - f.x) < 9 && f.y > p.y - 24 && f.y < p.y + 3) p.damage(0.4);
+    }
+    this.fires = this.fires.filter(f => f.life > 0);
   },
 
   update() {
@@ -1226,38 +2063,71 @@ const GAME = {
     if (this.state === 'over' && (INPUT.wasPressed('Enter') || INPUT.wasPressed('NumpadEnter'))) { this.newMatch(this.seed); return; }
     if (INPUT.wasPressed('KeyC')) CAMERA.follow();
 
-    const t = this.terrain, d = this.active;
+    const t = this.terrain, d = this.active, tm = this.activeTeam();
+    const ctl = this.ctl = (this.state !== 'over' && d && !d.dead) ? this.getControls(tm) : null;
+
+    // ---- weapon menu ----
+    if (ctl && ctl.menu && this.state === 'turn' && this.shotsFired === 0 && !this.charging) {
+      this.menuOpen = !this.menuOpen;
+      if (this.menuOpen) { const k = tm.weapon; WEAPON_GRID.forEach((row, r) => { const c = row.indexOf(k); if (c >= 0) this.menuCursor = { r, c }; }); }
+    }
+    const menuWasOpen = this.menuOpen;
+    if (this.menuOpen) { if (this.state !== 'turn') this.menuOpen = false; else this.updateMenu(ctl); }
 
     // ---- controls of the active dev ----
-    let controls = null;
-    const canMove = (this.state === 'turn' || this.state === 'retreat') && d && !d.dead;
-    if (canMove) {
-      controls = {
-        left: INPUT.isDown('ArrowLeft'), right: INPUT.isDown('ArrowRight'),
-        jump: INPUT.wasPressed('Enter') || INPUT.wasPressed('NumpadEnter'),
-        flip: INPUT.wasPressed('Backspace'),
-        charging: this.charging,
-      };
-      if (controls.left || controls.right || controls.jump || controls.flip) CAMERA.follow();
-      if (d.grounded && this.canFire()) {
-        if (INPUT.isDown('ArrowUp')) d.aim = Math.max(-Math.PI / 2, d.aim - CONFIG.AIM_SPEED);
-        if (INPUT.isDown('ArrowDown')) d.aim = Math.min(Math.PI / 2, d.aim + CONFIG.AIM_SPEED);
-      }
-      const w = this.weapon;
-      if (this.canFire() && d.grounded && INPUT.wasPressed('Space')) { this.charging = true; this.power = 0; AUDIO.chargeStart(); CAMERA.follow(); }
-      if (this.charging) {
-        this.power = Math.min(1, this.power + 1 / CONFIG.CHARGE_TICKS);
-        AUDIO.chargeUpdate(this.power);
-        if (!INPUT.isDown('Space') || this.power >= 1 || !d.grounded) {
-          this.charging = false; AUDIO.chargeStop();
-          if (d.grounded && this.canFire()) w.fire(d, this.power);
+    let devCtl = null;
+    const canMove = (this.state === 'turn' || this.state === 'retreat') && d && !d.dead && !this.menuOpen && !menuWasOpen;
+    if (canMove && ctl) {
+      devCtl = { left: ctl.left, right: ctl.right, up: ctl.up, down: ctl.down, jump: ctl.jump, flip: ctl.flip, charging: this.charging };
+      if (ctl.left || ctl.right || ctl.jump || ctl.flip) CAMERA.follow();
+      if (ctl.fuse) { this.fuse = ctl.fuse; AUDIO.blip(1 + ctl.fuse * 0.1); }
+      const w = this.weapon();
+      let consumed = false;
+      if (d.rope && (ctl.firePressed || ctl.jump)) { d.releaseRope(); consumed = true; devCtl.jump = false; }
+      else if (d.jet && ctl.firePressed) { d.jet = null; if (!d.grounded) d.airMode = 'fall'; consumed = true; }
+      if (!consumed && this.canFire(w)) {
+        if (w.aim && !d.jet && !d.rope) {
+          if (ctl.up) d.aim = Math.max(-Math.PI / 2, d.aim - CONFIG.AIM_SPEED);
+          if (ctl.down) d.aim = Math.min(Math.PI / 2, d.aim + CONFIG.AIM_SPEED);
         }
-      }
+        if (w.rotate) {
+          if (ctl.upP) this.girderAngle -= Math.PI / 12;
+          if (ctl.downP) this.girderAngle += Math.PI / 12;
+        }
+        if (w.mode === 'charge') {
+          if (!this.charging && ctl.firePressed && d.grounded) { this.charging = true; this.power = 0; AUDIO.chargeStart(); CAMERA.follow(); }
+          if (this.charging) {
+            this.power = Math.min(1, this.power + 1 / CONFIG.CHARGE_TICKS);
+            AUDIO.chargeUpdate(this.power);
+            if (!ctl.fireDown || this.power >= 1 || !d.grounded) {
+              this.charging = false; AUDIO.chargeStop();
+              if (d.grounded) this.fireWeapon(w, { power: this.power });
+            }
+          }
+        } else if (w.mode === 'instant') {
+          if (ctl.firePressed) this.fireWeapon(w);
+        } else if (w.mode === 'target') {
+          if (ctl.click) this.fireWeapon(w, { target: ctl.click });
+        }
+      } else if (this.charging) { this.charging = false; AUDIO.chargeStop(); }
+      if (w.aim && !this.canFire(w) && !d.rope && !d.jet && d.grounded && this.state === 'retreat') { /* aiming locked during retreat */ }
     }
 
-    for (const dev of this.devs) dev.update(t, dev === d ? controls : null);
+    for (const dev of this.devs) dev.update(t, dev === d ? devCtl : null);
     for (const p of this.projectiles) p.update(t);
     this.projectiles = this.projectiles.filter(p => !p.dead);
+    for (const e of this.effects) e.update(t);
+    this.effects = this.effects.filter(e => !e.dead);
+    for (const p of this.props) if (!p.dead) p.update(t);
+    // crates are collected by any dev who touches them
+    for (const c of this.props) {
+      if (c.dead || !(c instanceof Crate)) continue;
+      for (const dv of this.devs) if (!dv.dead && c.touches(dv)) { c.collect(dv); break; }
+    }
+    this.props = this.props.filter(p => !p.dead);
+    this.updateFires(t);
+    for (const tm2 of this.timers) if (--tm2.ticks <= 0) tm2.fn();
+    this.timers = this.timers.filter(x => x.ticks > 0);
 
     // ---- turn state machine ----
     switch (this.state) {
@@ -1265,11 +2135,11 @@ const GAME = {
         if (!this.charging) this.timer--;
         if (this.timer <= 0) {
           if (d && !d.dead) d.say(pick(QUIPS.timeout).replace('{n}', d.name).replace(/^.*?: /, ''));
-          this.endTurn();
+          if (this.shotsFired > 0) { this.state = 'flight'; this.fired = true; } else this.endTurn();
         }
         break;
       case 'flight':
-        if (!this.projectiles.length) {
+        if (!this.busy()) {
           if (this.turnHurt || !d || d.dead) this.endTurn();
           else { this.state = 'retreat'; this.timer = this.match.retreatTime * CONFIG.TICK_HZ; }
         }
@@ -1279,14 +2149,14 @@ const GAME = {
         break;
       case 'settle':
         this.settleTicks++;
-        if ((this.allSettled() && this.settleTicks > 45) || this.settleTicks > 360) this.nextTurn();
+        if ((this.allSettled() && this.settleTicks > 45) || this.settleTicks > 600) this.nextTurn();
         break;
     }
 
     // particles
     for (const p of this.particles) {
       p.life--;
-      if (p.kind === 'smoke') { p.vx *= 0.97; p.vy *= 0.97; p.size += 0.08; }
+      if (p.kind === 'smoke') { p.vx *= 0.97; p.vy *= 0.97; p.size += 0.08; p.vx += this.wind * 0.004; }
       else if (p.kind === 'fire') { p.vx *= 0.9; p.vy *= 0.9; }
       else p.vy += CONFIG.GRAVITY * (p.grav ?? 1);
       p.x += p.vx; p.y += p.vy;
@@ -1300,9 +2170,20 @@ const GAME = {
     if (this.announce) { this.announce.t++; if (this.announce.t % 2 === 0 && this.announce.t / 2 <= this.announce.text.length) AUDIO.blip(0.8); if (--this.announce.ticks <= 0) this.announce = null; }
     if (this.banners.length && --this.banners[0].ticks <= 0) this.banners.shift();
 
-    // camera target: projectile first, else active dev
-    const target = this.projectiles[0] || (d && !d.dead ? d.center() : null);
-    CAMERA.update(target);
+    CAMERA.update(this.focusTarget());
+  },
+
+  // camera: newest projectile > focused effect > dev with a tool > active dev
+  focusTarget() {
+    const d = this.active;
+    if (this.state !== 'retreat') {
+      const p = this.projectiles[this.projectiles.length - 1];
+      if (p) return p;
+      const e = this.effects.find(e => e.focus && !e.dead);
+      if (e) return e.pos();
+    }
+    if (d && !d.dead) return d.center();
+    return null;
   },
 };
 
@@ -1377,8 +2258,14 @@ function render() {
 
   g.save(); g.translate(-cx, -cy);
   const active = GAME.activeDev();
+  for (const p of GAME.props) p.draw(g);
   for (const d of GAME.devs) d.draw(g, d === active);
   for (const p of GAME.projectiles) p.draw(g);
+  for (const e of GAME.effects) e.draw(g);
+  for (const f of GAME.fires) {
+    const s = 3 + ((GAME.tick + (f.x | 0)) >> 2) % 3;
+    g.fillStyle = pick(['#fff3b0', '#ffd23f', '#ff8c1a', '#ff4b1a']); g.fillRect(Math.round(f.x - s / 2), Math.round(f.y - s), s, s);
+  }
   if (GAME.flash) {
     const f = GAME.flash; g.fillStyle = `rgba(255,240,180,${f.ticks / 8})`;
     g.beginPath(); g.arc(f.x, f.y, f.r, 0, Math.PI * 2); g.fill();
@@ -1395,6 +2282,7 @@ function render() {
   drawDevNull(g, t);
   for (const d of GAME.devs) UI.drawDevOverlay(g, d, d === active);
   for (const f of GAME.floaters) UI.text(g, f.text, f.x, f.y, { size: f.size, color: f.color, align: 'center', bold: true });
+  UI.drawTargeting(g);
   g.restore();
 
   UI.drawHUD(g);
@@ -1436,7 +2324,7 @@ function frame(now) {
   if (size >= 1 && size <= 5) match.devsPerTeam = size;
   GAME.newMatch(seed, match);
   canvas.focus();
-  window.BlameGame = { GAME, CONFIG, WEAPONS, TEAMS, THEMES, QUIPS, CAMERA, INPUT };  // debug handle
+  window.BlameGame = { GAME, CONFIG, WEAPONS, TEAMS, THEMES, QUIPS, CAMERA, INPUT, AI, Projectile, Mine, Barrel, Crate };  // debug handle
   requestAnimationFrame(frame);
 })();
 </script>
