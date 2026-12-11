@@ -14,6 +14,7 @@ Grafik, Sound und Musik werden komplett per Code erzeugt.
 
 - **Online:** https://damaurer.github.io/Blame-Game/ (GitHub Pages)
 - **Offline:** `blame-game.html` herunterladen und per Doppelklick im Browser öffnen (aktuelles Chrome, Edge oder Firefox).
+- **Handy & Tablet:** läuft im mobilen Browser mit Touch-Steuerung, am besten im Querformat. Tipp: Seite zum Startbildschirm hinzufügen, dann startet sie ohne Browserleiste.
 
 ## Spielmodi
 
@@ -66,6 +67,24 @@ Im Match-Setup stellst du für jedes Team ein, ob ein Mensch oder die KI spielt.
 | **Esc** | **Boss-Taste:** zeigt sofort eine unauffällige IDE mit laufendem Build-Log. Erneut Esc kehrt zurück. |
 
 ![Boss-Taste](docs/screenshots/13-boss-taste.png)
+
+### Touch (Handy & Tablet)
+
+| Geste / Knopf | Aktion |
+|---|---|
+| Steuerkreuz links | ◀ ▶ laufen, ▲ ▼ zielen (Finger kann zwischen den Tasten gleiten) |
+| FEUER | halten lädt auf (gelber Ring), loslassen feuert |
+| SPRUNG / SALTO | Sprung / Rückwärtssalto |
+| WAFFEN | Waffenmenü, dann Waffe antippen |
+| Zünder-Knopf (z. B. „3s“) | Zündzeit 1–5 s durchschalten |
+| Ziel-Waffen | Ziel antippen setzt die Markierung, BESTÄTIGEN feuert |
+| Wischen mit einem Finger | Kamera verschieben, ◎ holt sie zurück |
+| II / IDE | Pause / Boss-Taste |
+| Menüs | Zeile antippen; bei ‹ Wert › links tippen verringert, rechts erhöht. Seed und Teamnamen über die Bildschirmtastatur. |
+
+Im Hochformat erscheint ein Hinweis zum Drehen. Beim ersten Tippen schaltet das Spiel in den Vollbildmodus und sperrt das Querformat, sofern der Browser das erlaubt (auf dem iPhone nicht möglich); im Hauptmenü gibt es dafür auch den Knopf VOLLBILD. Der Ton startet beim ersten Tippen.
+
+![Touch-Steuerung](docs/screenshots/14-touch-steuerung.png)
 
 ## Waffen & Werkzeuge (IT-Edition)
 

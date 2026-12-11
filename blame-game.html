@@ -3,9 +3,19 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 1.1.0
+  VERSION: 1.2.0
 
   CHANGELOG
+  1.2.0 – Mobile:
+    - Touch-Steuerung als Overlay: Steuerkreuz (laufen/zielen), FEUER (halten = aufladen,
+      mit Ladering), SPRUNG, SALTO, WAFFEN, Zünder-Taste, Pause, Kamera, Boss-Taste
+    - Wischen mit einem Finger verschiebt die Kamera, Tippen wählt Waffen und Menüpunkte
+    - Ziel-Waffen: Tippen setzt die Markierung, FEUER bestätigt (keine versehentlichen Einsätze)
+    - Menüs per Tippen: links auf ‹ Wert › verringert, rechts erhöht; Seed und Teamnamen
+      über die Bildschirmtastatur
+    - Hochformat-Hinweis zum Drehen, Vollbild + Querformat-Sperre beim ersten Tippen
+      (wo der Browser es erlaubt), Vollbild-Knopf im Hauptmenü, Audio startet beim ersten Tippen
+    - Kein Zoomen/Scrollen/Markieren durch Gesten mehr; Tastatur-Hilfe wird auf Touch ausgeblendet
   1.1.0 – Icons & Musik:
     - Pixel-Art-Icons (12x12) für alle 22 Waffen im Waffenmenü und im HUD
     - Chiptune-Soundtrack per Web Audio (Sequencer mit Vorausplanung): ruhig im Menü,
@@ -74,27 +84,43 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#07080c">
 <title>Blame Game</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #07080c; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: #07080c; overflow: hidden;
+    overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   body { display: flex; align-items: center; justify-content: center; }
   canvas {
     display: block; background: #000;
     image-rendering: pixelated; image-rendering: crisp-edges;
-    outline: none;
+    outline: none; touch-action: none;
   }
+  /* phones held upright: ask to rotate (the game needs 16:9) */
+  #rotate { display: none; position: fixed; inset: 0; z-index: 5; background: #07080c; color: #7dffa8;
+    font: 16px/1.5 ui-monospace, Menlo, Consolas, monospace; text-align: center;
+    flex-direction: column; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; }
+  #rotate .phone { width: 46px; height: 78px; border: 3px solid #7dffa8; border-radius: 8px; margin-bottom: 22px;
+    animation: turn 2.4s ease-in-out infinite; }
+  #rotate small { color: #8a9aaa; }
+  @keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
+  @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
 </style>
 </head>
 <body>
 <canvas id="game" width="1280" height="720" tabindex="0"></canvas>
+<div id="rotate"><div class="phone"></div>&gt; Bitte Gerät ins Querformat drehen.<br><small>Produktion ist auch im Hochformat down, aber das Spiel braucht Platz.</small></div>
 <script>
 'use strict';
 
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -521,6 +547,174 @@ canvas.addEventListener('mousemove', e => {
   }
 });
 canvas.addEventListener('mouseleave', () => { INPUT.mouse.inside = false; });
+
+/* =====================================================================
+   TOUCH  (mobile: on-screen buttons press virtual keys; tap = click; drag = camera)
+   ===================================================================== */
+const TOUCH = {
+  active: matchMedia('(pointer: coarse)').matches,   // show touch UI (also switched on by the first touch)
+  fingers: new Map(),   // id -> { x, y, sx, sy, btn, moved, camX, camY }
+  held: new Map(),      // virtual key -> number of fingers holding it
+  triedFullscreen: false,
+  target: null,         // world point picked by tap for target weapons (confirmed with the fire button)
+
+  // buttons in canvas coordinates for the current context
+  buttons() {
+    if (!this.active) return [];
+    if (BOSS.on) return [{ id: 'boss', key: 'Escape', x: 1200, y: 60, r: 36, label: 'ZURÜCK' }];
+    if (APP.screen === 'menu') return [{ id: 'fs', x: 1220, y: 44, r: 34, label: 'VOLLBILD', small: true, action: () => this.toggleFullscreen() }];
+    const B = [];
+    B.push({ id: 'boss', key: 'Escape', x: 156, y: 84, r: 22, label: 'IDE' });
+    if (GAME.state === 'over') {
+      B.push({ id: 'rematch', key: 'Enter', x: 1180, y: 600, r: 48, label: 'REMATCH' });
+      B.push({ id: 'newmap', key: 'KeyR', x: 1180, y: 476, r: 42, label: 'NEUE MAP' });
+      B.push({ id: 'menu', key: 'KeyM', x: 100, y: 620, r: 40, label: 'MENÜ' });
+      return B;
+    }
+    B.push({ id: 'pause', key: 'KeyP', x: 36, y: 84, r: 22, label: GAME.paused ? '▶' : 'II' });
+    if (GAME.paused) { B.push({ id: 'quit', key: 'KeyQ', x: 640, y: 470, r: 46, label: 'MENÜ' }); return B; }
+    B.push({ id: 'cam', key: 'KeyC', x: 96, y: 84, r: 22, label: '◎' });
+    const tm = GAME.activeTeam();
+    if (!tm || tm.ai || GAME.state === 'over') return B;   // AI turn: only pause / camera / boss
+    // movement pad (left)
+    B.push({ id: 'left', key: 'ArrowLeft', x: 64, y: 540, r: 40, label: '◀' });
+    B.push({ id: 'right', key: 'ArrowRight', x: 204, y: 540, r: 40, label: '▶' });
+    B.push({ id: 'up', key: 'ArrowUp', x: 134, y: 470, r: 36, label: '▲' });
+    B.push({ id: 'down', key: 'ArrowDown', x: 134, y: 610, r: 36, label: '▼' });
+    // actions (right)
+    const w = GAME.weapon();
+    B.push({ id: 'menu', key: 'Tab', x: 1196, y: 430, r: 36, label: GAME.menuOpen ? 'ZU' : 'WAFFEN' });
+    if (GAME.menuOpen) { B.push({ id: 'jump', key: 'Enter', x: 1176, y: 570, r: 50, label: 'WÄHLEN' }); return B; }
+    if (w.mode === 'target') {
+      const ok = this.target && GAME.canFire(w);
+      B.push({ id: 'fire', x: 1176, y: 560, r: 58, label: ok ? 'BESTÄTIGEN' : 'ZIEL TIPPEN', small: true, dim: !ok,
+        action: () => { if (ok) INPUT.clicks.push({ x: this.target.x - CAMERA.x, y: this.target.y - CAMERA.y, button: 0, touch: true }); this.target = null; } });
+    } else B.push({ id: 'fire', key: 'Space', x: 1176, y: 560, r: 58, label: w.mode === 'charge' ? 'FEUER' : 'FEUER' });
+    B.push({ id: 'jump', key: 'Enter', x: 1050, y: 636, r: 38, label: 'SPRUNG' });
+    B.push({ id: 'flip', key: 'Backspace', x: 1040, y: 524, r: 32, label: 'SALTO' });
+    if (w.fuse && GAME.canFire(w)) B.push({ id: 'fuse', x: 1080, y: 430, r: 30, label: `${GAME.fuse}s`, action: () => { INPUT.pressed.add('Digit' + (GAME.fuse % 5 + 1)); } });
+    return B;
+  },
+
+  hit(x, y) {
+    for (const b of this.buttons()) if (Math.hypot(x - b.x, y - b.y) <= b.r + 6) return b;
+    return null;
+  },
+  press(b) {
+    if (b.action) { b.action(); AUDIO.blip(1.3); return; }
+    if (!b.key) return;
+    const n = this.held.get(b.key) || 0;
+    if (n === 0) { INPUT.pressed.add(b.key); INPUT.down.add(b.key); }
+    this.held.set(b.key, n + 1);
+  },
+  release(b) {
+    if (!b || !b.key) return;
+    const n = (this.held.get(b.key) || 1) - 1;
+    this.held.set(b.key, n);
+    if (n <= 0) { this.held.delete(b.key); INPUT.down.delete(b.key); INPUT.released.add(b.key); }
+  },
+
+  toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else {
+        const p = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+        if (p && p.then) p.then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} }).catch(() => {});
+      }
+    } catch (e) { /* not supported (e.g. iPhone) */ }
+  },
+
+  start(e) {
+    e.preventDefault();
+    AUDIO.init();
+    if (!this.active) this.active = true;
+    UI.showHelp = false;
+    if (!this.triedFullscreen) { this.triedFullscreen = true; if (!document.fullscreenElement) this.toggleFullscreen(); }
+    for (const t of e.changedTouches) {
+      const p = canvasPos(t), b = this.hit(p.x, p.y);
+      const f = { x: p.x, y: p.y, sx: p.x, sy: p.y, btn: b, moved: false, camX: CAMERA.x, camY: CAMERA.y };
+      this.fingers.set(t.identifier, f);
+      if (b) this.press(b);
+      INPUT.mouse.x = p.x; INPUT.mouse.y = p.y; INPUT.mouse.moved = performance.now();
+    }
+  },
+  move(e) {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      const f = this.fingers.get(t.identifier); if (!f) continue;
+      const p = canvasPos(t); f.x = p.x; f.y = p.y;
+      if (f.btn) {
+        // slide between pad buttons without lifting the finger
+        const b = this.hit(p.x, p.y);
+        if (b && b.key && b !== f.btn && f.btn.key && ['left', 'right', 'up', 'down'].includes(b.id) && ['left', 'right', 'up', 'down'].includes(f.btn.id)) { this.release(f.btn); f.btn = b; this.press(b); }
+        continue;
+      }
+      if (!f.moved && Math.hypot(p.x - f.sx, p.y - f.sy) > 14) f.moved = true;
+      if (f.moved && APP.screen === 'game') { CAMERA.setFree(); CAMERA.x = f.camX - (p.x - f.sx); CAMERA.y = f.camY - (p.y - f.sy); CAMERA.clampPos(); }
+    }
+  },
+  end(e) {
+    e.preventDefault();
+    AUDIO.init();   // iOS only unlocks audio on touchend
+    for (const t of e.changedTouches) {
+      const f = this.fingers.get(t.identifier); if (!f) continue;
+      this.fingers.delete(t.identifier);
+      if (f.btn) { this.release(f.btn); continue; }
+      if (!f.moved) {
+        INPUT.mouse.x = f.sx; INPUT.mouse.y = f.sy; INPUT.mouse.moved = performance.now();
+        const w = APP.screen === 'game' && !BOSS.on ? GAME.weapon() : null, tm = w && GAME.activeTeam();
+        if (w && w.mode === 'target' && !GAME.menuOpen && tm && !tm.ai && GAME.canFire(w)) {
+          // target weapons: a tap only places the marker, the fire button confirms (no accidental airstrikes)
+          this.target = { x: f.sx + CAMERA.x, y: f.sy + CAMERA.y }; AUDIO.blip(1.1);
+        } else INPUT.clicks.push({ x: f.sx, y: f.sy, button: 0, touch: true });
+      }
+    }
+  },
+
+  draw(g) {
+    const B = this.buttons();
+    if (!B.length) return;
+    if (this.target && APP.screen === 'game') {   // placed target marker (world -> screen)
+      const w = GAME.weapon();
+      if (w.mode !== 'target' || !GAME.canFire(w)) this.target = null;
+      else {
+        const tx = this.target.x - CAMERA.x, ty = this.target.y - CAMERA.y;
+        if (w.rotate) {
+          g.save(); g.translate(tx, ty); g.rotate(GAME.girderAngle); g.fillStyle = 'rgba(154,166,178,0.6)'; g.fillRect(-36, -4, 72, 8); g.restore();
+        } else {
+          g.strokeStyle = w.color; g.lineWidth = 2; g.beginPath(); g.arc(tx, ty, 12, 0, Math.PI * 2);
+          g.moveTo(tx - 20, ty); g.lineTo(tx + 20, ty); g.moveTo(tx, ty - 20); g.lineTo(tx, ty + 20); g.stroke();
+        }
+      }
+    }
+    for (const b of B) {
+      const down = (b.key && this.held.has(b.key)) || (b.id === 'fire' && GAME.charging);
+      g.globalAlpha = down ? 0.75 : b.dim ? 0.25 : 0.42;
+      g.fillStyle = down ? '#7dffa8' : '#0b1018'; g.beginPath(); g.arc(b.x, b.y, b.r, 0, Math.PI * 2); g.fill();
+      g.globalAlpha = 0.9; g.strokeStyle = b.id === 'fire' ? GAME.weapon().color : '#7dffa8'; g.lineWidth = 2; g.stroke();
+      if (b.id === 'fire' && GAME.charging) {   // charge ring
+        g.strokeStyle = '#ffd23f'; g.lineWidth = 5; g.beginPath(); g.arc(b.x, b.y, b.r - 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * GAME.power); g.stroke();
+      }
+      g.globalAlpha = 1;
+      const size = b.label.length > 6 || b.small ? 12 : b.r > 30 ? 16 : 13;
+      UI.text(g, b.label, b.x, b.y + size / 3, { size, align: 'center', bold: true, color: down ? '#05070a' : '#e6e6e6', shadow: false });
+    }
+  },
+};
+canvas.addEventListener('touchstart', e => TOUCH.start(e), { passive: false });
+canvas.addEventListener('touchmove', e => TOUCH.move(e), { passive: false });
+canvas.addEventListener('touchend', e => TOUCH.end(e), { passive: false });
+canvas.addEventListener('touchcancel', e => TOUCH.end(e), { passive: false });
+
+// text input on touch devices: the native prompt brings up the on-screen keyboard
+function touchPrompt(label, current, digits) {
+  try {
+    const v = window.prompt(label, current);
+    if (v === null) return null;
+    return digits ? v.replace(/[^0-9]/g, '').slice(0, 10) : v.slice(0, 18);
+  } catch (e) { return null; }
+}
+
 
 /* =====================================================================
    TERRAIN  (pixel mask + offscreen canvas, kept 1:1 in sync)
@@ -2041,7 +2235,7 @@ const UI = {
       g.fillStyle = tm.def.color; g.fillRect(tx + 110, yy + 2, Math.round(bw * clamp(tot / max, 0, 1)), 10);
     });
     // help
-    if (this.showHelp) {
+    if (this.showHelp && !TOUCH.active) {
       const lines = [
         '←/→ laufen   Enter Sprung   Backspace Salto',
         '↑/↓ zielen   Leertaste: feuern (halten = Kraft)',
@@ -2076,7 +2270,7 @@ const UI = {
     if (GAME.paused) {
       g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(0, 0, W, H);
       this.text(g, '|| PAUSE – "Bin kurz im Meeting"', W / 2, H / 2, { size: 22, align: 'center', color: '#fff', bold: true });
-      this.text(g, 'P: weiter   Q: zurück ins Hauptmenü (Match verlassen)', W / 2, H / 2 + 28, { size: 14, align: 'center', color: '#aaa' });
+      this.text(g, TOUCH.active ? '▶ oben links: weiter   MENÜ: zurück ins Hauptmenü (Match verlassen)' : 'P: weiter   Q: zurück ins Hauptmenü (Match verlassen)', W / 2, H / 2 + 28, { size: 14, align: 'center', color: '#aaa' });
     }
   },
 
@@ -2174,7 +2368,7 @@ const UI = {
     for (const a of r.actions) L(`[ ] ${a}`, { size: 12, indent: 10, gap: 5 });
     y = py + ph - 22;
     this.text(g, 'Fazit: ' + r.quote, px + 30, y - 22, { size: 12, color: '#444', shadow: false });
-    this.text(g, '[Enter] Rematch, gleiche Map    [R] neue Map    [M] Hauptmenü', px + 30, y, { size: 13, color: '#1a7a30', bold: true, shadow: false });
+    this.text(g, TOUCH.active ? 'REMATCH: gleiche Map    NEUE MAP    MENÜ: Hauptmenü' : '[Enter] Rematch, gleiche Map    [R] neue Map    [M] Hauptmenü', px + 30, y, { size: 13, color: '#1a7a30', bold: true, shadow: false });
   },
 };
 
@@ -2291,7 +2485,7 @@ const MENUS = {
         it.push({ label: 'devs pro team', value: () => String(S.size), left: () => { S.size = clamp(S.size - 1, 3, 5); }, right: () => { S.size = clamp(S.size + 1, 3, 5); } });
         it.push({ label: 'map-thema', value: () => S.theme === 'random' ? 'zufällig' : THEMES[S.theme].name, left: () => this.cycleTheme(-1), right: () => this.cycleTheme(1) });
         it.push({ label: 'seed', value: () => this.edit && this.edit.key === 'seed' ? this.edit.buf + '█' : String(S.seed), desc: 'Enter: Seed eintippen. R: neuer Zufallsseed.',
-          act: () => { this.edit = { key: 'seed', buf: '', max: 10, digits: true, done: v => { if (v) S.seed = parseInt(v, 10) >>> 0; } }; } });
+          act: () => this.startEdit({ key: 'seed', buf: '', max: 10, digits: true, done: v => { if (v) S.seed = parseInt(v, 10) >>> 0; } }, 'Seed (nur Ziffern):', String(S.seed)) });
         it.push({ label: 'munition', value: () => ({ standard: 'Standard', infinite: '∞ für alle', crates: 'nur aus Kisten' })[S.ammo],
           left: () => this.cycleAmmo(-1), right: () => this.cycleAmmo(1) });
         it.push({ label: 'git push origin match', desc: 'Los geht\'s.', act: () => this.startSetup(), accent: true });
@@ -2321,7 +2515,7 @@ const MENUS = {
           label: `mv ${t.defaultName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, color: t.color,
           value: () => this.edit && this.edit.key === k ? this.edit.buf + '█' : t.name,
           desc: 'Enter: neuen Namen tippen, Enter speichert.',
-          act: () => { this.edit = { key: k, buf: '', max: 18, done: v => { if (v.trim()) { t.name = v.trim(); saveTeamNames(); } } }; },
+          act: () => this.startEdit({ key: k, buf: '', max: 18, done: v => { if (v.trim()) { t.name = v.trim(); saveTeamNames(); } } }, 'Teamname:', t.name),
         }));
         it.push({ label: 'git reset --hard', desc: 'Alle Teamnamen auf Standard zurücksetzen.', act: () => { for (const t of Object.values(TEAMS)) t.name = t.defaultName; saveTeamNames(); this.msg = 'HEAD is now at "Standardnamen".'; } });
         it.push({ label: 'cd ..', act: () => this.open('main') });
@@ -2349,6 +2543,12 @@ const MENUS = {
   },
 
   geom(i) { return { x: 120, y: 200 + i * 30, w: 1040, h: 26 }; },
+  // text entry: inline on keyboards, native prompt (= on-screen keyboard) on touch devices
+  startEdit(e, label, current) {
+    if (!TOUCH.active) { this.edit = e; return; }
+    const v = touchPrompt(label, current, e.digits);
+    if (v !== null) e.done(v);
+  },
 
   update() {
     this.t++;
@@ -2385,7 +2585,11 @@ const MENUS = {
       if (c.button !== 0) continue;
       items.forEach((it, i) => {
         const r = this.geom(i);
-        if (c.x >= r.x && c.x < r.x + r.w && c.y >= r.y - 18 && c.y < r.y + 8) { this.sel = i; (it.act || it.right || (() => {}))(); AUDIO.blip(1.4); }
+        if (c.x >= r.x && c.x < r.x + r.w && c.y >= r.y - 21 && c.y < r.y + 9) {
+          // click/tap on the left part of a ‹ value › lowers it, anywhere else raises / activates
+          const fn = it.left && !it.act && c.x >= r.x + 390 && c.x < r.x + 540 ? it.left : (it.act || it.right || (() => {}));
+          this.sel = i; fn(); AUDIO.blip(1.4);
+        }
       });
     }
   },
@@ -2425,7 +2629,7 @@ const MENUS = {
     g.fillStyle = '#0c1118'; g.fillRect(0, footY - 26, W, 86);
     if (this.msg) UI.text(g, this.msg, 120, footY, { size: 14, color: '#ffd23f', shadow: false });
     else if (cur && cur.desc) UI.text(g, '# ' + cur.desc, 120, footY, { size: 14, color: '#8a9aaa', shadow: false });
-    UI.text(g, '↑/↓ wählen · ←/→ ändern · Enter bestätigen · Backspace zurück · Esc: Boss-Taste', 120, footY + 28, { size: 12, color: '#4a5a6a', shadow: false });
+    UI.text(g, TOUCH.active ? 'Tippen: wählen · links auf ‹ Wert › tippen: verringern, rechts: erhöhen · Ecke oben rechts: Vollbild' : '↑/↓ wählen · ←/→ ändern · Enter bestätigen · Backspace zurück · Esc: Boss-Taste', 120, footY + 28, { size: 12, color: '#4a5a6a', shadow: false });
   },
 
   renderStats(g) {
@@ -3255,6 +3459,7 @@ function fitCanvas() {
   canvas.style.height = Math.floor(CONFIG.VIEW_H * s) + 'px';
 }
 window.addEventListener('resize', fitCanvas);
+window.addEventListener('orientationchange', () => setTimeout(fitCanvas, 200));
 fitCanvas();
 
 const STEP = 1000 / CONFIG.TICK_HZ;
@@ -3276,6 +3481,7 @@ function frame(now) {
   if (BOSS.on) BOSS.render(ctx);
   else if (APP.screen === 'menu') MENUS.render(ctx);
   else render();
+  TOUCH.draw(ctx);
   requestAnimationFrame(frame);
 }
 
@@ -3296,7 +3502,7 @@ function frame(now) {
   // "#play" in the URL hash skips the menu (handy for testing); otherwise start in the terminal menu
   if (params.has('play')) MENUS.launch(match, seed); else APP.screen = 'menu';
   canvas.focus();
-  window.BlameGame = { MUSIC, ICONS, APP, MENUS, BOSS, SETTINGS, GAME, CONFIG, WEAPONS, TEAMS, THEMES, QUIPS, CAMERA, INPUT, AI, AI_LEVELS, Projectile, Mine, Barrel, Crate };  // debug handle
+  window.BlameGame = { MUSIC, ICONS, TOUCH, APP, MENUS, BOSS, SETTINGS, GAME, CONFIG, WEAPONS, TEAMS, THEMES, QUIPS, CAMERA, INPUT, AI, AI_LEVELS, Projectile, Mine, Barrel, Crate };  // debug handle
   requestAnimationFrame(frame);
 })();
 </script>
