@@ -3,9 +3,17 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 0.3.0 (Meilenstein M3)
+  VERSION: 0.4.0 (Meilenstein M4)
 
   CHANGELOG
+  0.4.0 – M4 KI-Gegner:
+    - KI simuliert ballistische Schüsse (viele Winkel/Kräfte/Zünder) und bewertet den Einschlag
+      (Schaden an Gegnern, Kills, Eigen- und Teamschaden, Server-Racks in der Nähe)
+    - Schwierigkeitsgrade: Praktikant (ungenau, ignoriert Wind), Senior (gut),
+      Staff Engineer (feine Suche, nutzt Wind, mehr Waffen, sucht sich eine bessere Position)
+    - Hitscan (Hotfix), Force Push im Nahkampf, Luftangriff/Monolith auf Gegner-Cluster
+    - KI-Agenten halluzinieren gelegentlich einen völlig falschen Schuss
+    - Suche läuft verteilt über mehrere Frames (kein Ruckeln); URL-Option ai=frontend:senior
   0.3.0 – M3 Waffen & Gelände:
     - Alle 22 Waffen/Werkzeuge der IT-Edition, datengetrieben in WEAPONS (Munition pro Team,
       Ammo-Modus standard / infinite / crates)
@@ -63,7 +71,7 @@
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -187,6 +195,9 @@ const QUIPS = {
   coffee: ['Endlich Koffein.', 'Kaffeepause! Bin kurz weg.', 'Direkt von der Deprecated Farm.'],
   crate: ['Neues Ticket im Backlog!', 'Jira hat ein Ticket fallen lassen.', 'Ticket ohne Beschreibung eingegangen.'],
   refactor: ['{n} hat sich wegrefactored.', '{n}: "Ich schreib das kurz neu." Letzte Worte.'],
+  aiThink: ['Ich schätze das auf 3 Story Points.', 'Kurz ins Wiki schauen...', 'Moment, ich rechne die Flugbahn.', 'Das hab ich schon mal gemacht. Glaub ich.'],
+  aiThinkBot: ['Moment, ich prompte das kurz.', 'Generiere Lösung... (Konfidenz: 97 %)', 'Laut Kontextfenster ist das einfach.'],
+  hallucinate: ['Laut meinen Trainingsdaten ist das korrekt.', 'Ich bin mir zu 100 % sicher.', 'Quelle: vertrau mir.'],
   boom:  ['PUSHED!', 'CONFLICT!', 'MERGED!', 'REJECTED!', '--force', '403'],
 };
 
@@ -878,6 +889,19 @@ class Dev {
   }
 }
 
+// reflect a velocity at the terrain surface around (x, y); shared by projectiles and the AI simulation
+function bounceVec(t, x, y, vx, vy, bounce) {
+  let nx = 0, ny = 0;
+  for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (t.solid(x + dx, y + dy)) { nx -= dx; ny -= dy; }
+  const l = Math.hypot(nx, ny);
+  if (l < 0.01) { nx = 0; ny = -1; } else { nx /= l; ny /= l; }
+  const dot = vx * nx + vy * ny;
+  if (dot < 0) { vx -= 2 * dot * nx; vy -= 2 * dot * ny; }
+  vx *= bounce; vy *= bounce;
+  if (Math.hypot(vx, vy) < 0.7) { vx *= 0.5; vy = Math.min(vy, 0); }
+  return { vx, vy };
+}
+
 /* =====================================================================
    ENTITIES – Projectile  (rocket, grenade, cluster, dynamite, bomb, ...)
    ===================================================================== */
@@ -924,15 +948,9 @@ class Projectile {
     if (this.w.trail && this.age % 2 === 0) GAME.particle({ x: this.x, y: this.y, vx: (Math.random() - 0.5) * 0.4, vy: -0.2, life: 40, size: 3, color: '#9aa0ad', kind: 'smoke' });
   }
   bounceOff(t) {
-    let nx = 0, ny = 0;
-    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (t.solid(this.x + dx, this.y + dy)) { nx -= dx; ny -= dy; }
-    const l = Math.hypot(nx, ny);
-    if (l < 0.01) { nx = 0; ny = -1; } else { nx /= l; ny /= l; }
-    const dot = this.vx * nx + this.vy * ny;
-    if (dot < 0) { this.vx -= 2 * dot * nx; this.vy -= 2 * dot * ny; }
-    this.vx *= this.bounce; this.vy *= this.bounce;
+    const v = bounceVec(t, this.x, this.y, this.vx, this.vy, this.bounce);
+    this.vx = v.vx; this.vy = v.vy;
     if (Math.hypot(this.vx, this.vy) > 1.5) AUDIO.tick();
-    if (Math.hypot(this.vx, this.vy) < 0.7) { this.vx *= 0.5; this.vy = Math.min(this.vy, 0); }
   }
   detonate() {
     if (this.w.onImpact && this.w.onImpact(this)) return;   // projectile keeps going (monolith)
@@ -1394,9 +1412,213 @@ const WEAPON_GRID = [
 ];
 
 /* =====================================================================
-   AI  (M4 – ballistic simulation, difficulty levels)
+   AI  (ballistic simulation: try many angles/powers, score the impact)
+   Levels: Praktikant (ungenau, ignoriert Wind), Senior (gut),
+           Staff Engineer (gefährlich: feine Suche, Wind, mehr Waffen, sucht Position)
    ===================================================================== */
-const AI = { /* placeholder */ };
+const AI_LEVELS = {
+  intern: { name: 'Praktikant', angleNoise: 0.1, powerNoise: 0.09, useWind: false, think: 80, angleStep: 10, powerStep: 0.1,
+            weapons: ['gitpush', 'merge', 'hotfix'], move: false },
+  senior: { name: 'Senior', angleNoise: 0.045, powerNoise: 0.035, useWind: true, think: 60, angleStep: 6, powerStep: 0.06,
+            weapons: ['gitpush', 'merge', 'hotfix', 'forcepush', 'forkbomb', 'airstrike'], move: true },
+  staff:  { name: 'Staff Engineer', angleNoise: 0.01, powerNoise: 0.008, useWind: true, think: 45, angleStep: 3, powerStep: 0.04,
+            weapons: ['gitpush', 'merge', 'hotfix', 'forcepush', 'forkbomb', 'airstrike', 'rmrf', 'monolith', 'flamewar'], move: true },
+};
+
+const AI = {
+  brain: null,
+
+  onTurnStart(G, tm, dev) {
+    this.brain = null;
+    if (!tm.ai) return;
+    const L = AI_LEVELS[tm.ai] || AI_LEVELS.senior;
+    this.brain = { tm, dev, L, phase: 'think', wait: L.think, search: null, plan: null, tries: 0, walkTicks: 0, walkDir: 0, aimTicks: 0 };
+    dev.say(pick(tm.key === 'ai' ? QUIPS.aiThinkBot : QUIPS.aiThink), 90);
+  },
+
+  // simulate a projectile weapon; returns { x, y } of the impact or null (off-map / /dev/null)
+  simulate(G, dev, w, facing, aim, power, fuseTicks, useWind) {
+    const t = G.terrain, a = { x: Math.cos(aim) * facing, y: Math.sin(aim) };
+    const sp = Math.max(1.5, w.maxSpeed * power);
+    let x = dev.x + a.x * 12, y = dev.y - 8 + a.y * 12, vx = a.x * sp, vy = a.y * sp;
+    const wind = useWind ? G.wind : 0, bounce = w.bounce || 0, grav = w.gravity ?? 1;
+    const hitDevs = bounce === 0;
+    let fuse = fuseTicks ?? null;
+    for (let age = 1; age < 700; age++) {
+      if (fuse !== null && --fuse <= 0) return { x, y };
+      vy = Math.min(vy + CONFIG.GRAVITY * grav, 16);
+      if (w.wind) vx += wind * CONFIG.WIND_ACCEL;
+      const n = Math.max(1, Math.ceil(Math.hypot(vx, vy))), sx = vx / n, sy = vy / n;
+      for (let i = 0; i < n; i++) {
+        const px = x, py = y; x += sx; y += sy;
+        if (t.solid(x, y)) {
+          if (!bounce) return { x, y };
+          x = px; y = py;
+          const v = bounceVec(t, x, y, vx, vy, bounce); vx = v.vx; vy = v.vy;
+          break;
+        }
+        if (hitDevs) for (const d of G.devs) {
+          if (d.dead || (d === dev && age < 12)) continue;
+          if (PHYSICS.pointInDev(d, x, y, 1)) return { x, y };
+        }
+        if (y > t.devnullY || x < -300 || x > t.w + 300) return null;
+      }
+    }
+    return null;
+  },
+
+  // expected value of an explosion at (x, y) for the team of `dev`
+  score(G, dev, x, y, r, dmg) {
+    let s = 0;
+    for (const d of G.devs) {
+      if (d.dead) continue;
+      const c = d.center(), dist = Math.hypot(c.x - x, c.y - y), reach = r + 10;
+      if (dist > reach) continue;
+      const k = 1 - dist / reach, hp = dmg * (0.35 + 0.65 * k);
+      if (d === dev) s -= hp * 2.2 + (hp >= d.nerves ? 120 : 0);
+      else if (d.teamKey === dev.teamKey) s -= hp * 1.3 + (hp >= d.nerves ? 60 : 0);
+      else s += Math.min(hp, d.nerves) + (hp >= d.nerves ? 50 : 0) + (d.y > G.terrain.devnullY - 80 ? 10 : 0);
+    }
+    for (const p of G.props) if (p instanceof Barrel && Math.hypot(p.x - x, p.y - 10 - y) < r) s += 5;
+    return s;
+  },
+
+  // incremental search (generator) so the frame rate stays smooth
+  *search(G, b) {
+    const { dev, tm, L } = b;
+    let best = null;
+    const consider = (plan) => { if (!best || plan.score > best.score) best = plan; };
+    const enemies = G.devs.filter(d => !d.dead && d.teamKey !== dev.teamKey);
+    const has = k => L.weapons.includes(k) && G.ammoOf(tm, WEAPONS[k]) > 0;
+    let budget = 0;
+    for (const key of ['gitpush', 'merge', 'forkbomb', 'rmrf', 'flamewar']) {
+      if (!has(key)) continue;
+      const w = WEAPONS[key];
+      const fuses = w.fuse ? (L === AI_LEVELS.staff ? [2, 3, 4] : [3]) : [null];
+      for (const facing of [-1, 1]) for (let deg = -85; deg <= 80; deg += L.angleStep) for (let pw = 0.25; pw <= 1.001; pw += L.powerStep) for (const fz of fuses) {
+        const aim = deg * Math.PI / 180;
+        const fuseTicks = key === 'rmrf' ? 200 : fz ? fz * 60 : null;
+        const hit = this.simulate(G, dev, w, facing, aim, pw, fuseTicks, L.useWind);
+        if (hit) {
+          const e = w.explosion;
+          let sc = this.score(G, dev, hit.x, hit.y, e.radius, e.damage);
+          if (key === 'forkbomb') sc *= 1.25;
+          if (key === 'flamewar') sc *= 0.8;
+          if (key === 'rmrf' && sc < 80) sc *= 0.5;   // save the big one for a good moment
+          consider({ key, facing, aim, power: pw, fuse: fz || 3, score: sc, impact: hit });
+        }
+        if (++budget % 120 === 0) yield;
+      }
+    }
+    // Hotfix: straight shot at a visible enemy
+    if (has('hotfix')) for (const e of enemies) {
+      const c = e.center(), h = dev.hand(), dx = c.x - h.x, dy = c.y - h.y, dist = Math.hypot(dx, dy);
+      if (dist > 700) continue;
+      const facing = dx < 0 ? -1 : 1, aim = clamp(Math.atan2(dy, Math.abs(dx)), -Math.PI / 2, Math.PI / 2);
+      const hit = raycast(G.terrain, h.x + dx / dist * 8, h.y + dy / dist * 8, dx / dist, dy / dist, 900, dev);
+      if (hit && hit.dev === e) consider({ key: 'hotfix', facing, aim, power: 1, fuse: 3, score: Math.min(50, e.nerves) + (e.nerves <= 50 ? 40 : 0) - 2, impact: hit });
+    }
+    // Force Push: enemy right next to us
+    if (has('forcepush')) for (const e of enemies) {
+      if (Math.abs(e.x - dev.x) < 22 && Math.abs(e.y - dev.y) < 14) {
+        const facing = e.x < dev.x ? -1 : 1;
+        consider({ key: 'forcepush', facing, aim: -0.5, power: 1, fuse: 3, score: 25 + (e.nerves <= 18 ? 50 : 0), impact: { x: e.x, y: e.y } });
+      }
+    }
+    // Management-Entscheidung / Monolith: aim at enemy clusters from above
+    for (const key of ['airstrike', 'monolith']) {
+      if (!has(key)) continue;
+      for (const e of enemies) {
+        let sc = 0;
+        for (const o of G.devs) if (!o.dead && Math.abs(o.x - e.x) < 70) sc += o.teamKey === dev.teamKey ? -45 : 35;
+        if (key === 'monolith') sc *= 1.2;
+        consider({ key, facing: e.x < dev.x ? -1 : 1, aim: 0, power: 1, fuse: 3, score: sc * 0.9, target: { x: e.x + (key === 'airstrike' ? 0 : 0), y: e.y - 40 }, impact: { x: e.x, y: e.y } });
+      }
+    }
+    b.plan = best;
+  },
+
+  controls(G, tm) {
+    const b = this.brain, ctl = { left: false, right: false, up: false, down: false, leftP: false, rightP: false, upP: false, downP: false,
+      jump: false, flip: false, fireDown: false, firePressed: false, fuse: null, menu: false, screenClick: null, click: null };
+    if (!b || b.tm !== tm || G.active !== b.dev) return ctl;
+    const d = b.dev, L = b.L;
+    if (G.state !== 'turn') return ctl;
+    switch (b.phase) {
+      case 'think': {
+        if (!b.search) b.search = this.search(G, b);
+        const done = b.search.next().done;
+        if (--b.wait > 0 || !done) break;
+        b.search = null;
+        const p = b.plan;
+        if ((!p || p.score < 12) && L.move && b.tries < 2 && d.grounded) {
+          // reposition towards the nearest enemy, then think again
+          const e = G.devs.filter(o => !o.dead && o.teamKey !== d.teamKey).sort((a1, a2) => Math.abs(a1.x - d.x) - Math.abs(a2.x - d.x))[0];
+          b.walkDir = e ? Math.sign(e.x - d.x) || 1 : d.facing; b.walkTicks = 100; b.tries++; b.phase = 'walk'; b.plan = null;
+          break;
+        }
+        if (!p || (p.score <= 0 && L !== AI_LEVELS.intern)) { b.phase = 'skip'; break; }
+        // noise: the less senior, the sloppier
+        p.aim = clamp(p.aim + (Math.random() * 2 - 1) * L.angleNoise, -Math.PI / 2, Math.PI / 2);
+        p.power = clamp(p.power + (Math.random() * 2 - 1) * L.powerNoise, 0.1, 1);
+        if (tm.key === 'ai' && Math.random() < 0.15) {   // KI-Agenten halluzinieren gelegentlich
+          p.aim = (Math.random() * 2 - 1) * 1.2; p.facing = Math.random() < 0.5 ? -1 : 1;
+          d.say(pick(QUIPS.hallucinate), 120);
+        }
+        tm.weapon = p.key; G.fuse = p.fuse;
+        b.phase = 'face';
+        break;
+      }
+      case 'walk': {
+        if (d.grounded) {
+          const before = d.x;
+          if (b.walkDir < 0) ctl.left = true; else ctl.right = true;
+          b.stuck = (b.lastX === before) ? (b.stuck || 0) + 1 : 0; b.lastX = before;
+          if (b.stuck > 10) { ctl.jump = true; b.stuck = 0; }
+          // don't walk into /dev/null
+          const ahead = Math.round(d.x + b.walkDir * 14);
+          let ground = false; for (let yy = d.y; yy < d.y + 60; yy++) if (G.terrain.solid(ahead, yy)) { ground = true; break; }
+          if (!ground) b.walkTicks = 0;
+        }
+        if (--b.walkTicks <= 0 && d.grounded) { b.phase = 'think'; b.wait = 20; }
+        break;
+      }
+      case 'face': {
+        const p = b.plan;
+        if (d.facing !== p.facing) { if (p.facing < 0) ctl.left = true; else ctl.right = true; break; }
+        b.phase = 'aim';
+        break;
+      }
+      case 'aim': {
+        const p = b.plan, w = WEAPONS[p.key];
+        if (w.aim) {
+          const diff = p.aim - d.aim;
+          if (Math.abs(diff) > CONFIG.AIM_SPEED) { if (diff < 0) ctl.up = true; else ctl.down = true; break; }
+          d.aim = p.aim;
+        }
+        b.phase = 'fire'; b.firing = false;
+        break;
+      }
+      case 'fire': {
+        const p = b.plan, w = WEAPONS[p.key];
+        if (w.mode === 'charge') {
+          if (!b.firing) { ctl.firePressed = true; ctl.fireDown = true; b.firing = true; }
+          else if (G.power < p.power - 0.005) ctl.fireDown = true;
+          else { ctl.fireDown = false; b.phase = 'done'; }
+        } else if (w.mode === 'target') { ctl.click = p.target; b.phase = 'done'; }
+        else {
+          ctl.firePressed = true;
+          if (G.shotsFired + 1 >= (w.shots || 1)) b.phase = 'done'; else { b.phase = 'aim'; }
+        }
+        break;
+      }
+      case 'skip':
+        tm.weapon = 'meeting'; ctl.firePressed = true; b.phase = 'done';
+        break;
+    }
+    return ctl;
+  },
+};
 
 /* =====================================================================
    CAMERA
@@ -1525,7 +1747,8 @@ const UI = {
       this.text(g, frozen ? '--' : String(secs), 52, H - 17, { size: 24, align: 'center', bold: true, shadow: false,
         color: urgent ? ((GAME.tick >> 3) & 1 ? '#ff4040' : '#fff') : retreat ? '#ffd23f' : '#fff' });
       this.panel(g, 100, H - 58, 330, 48);
-      this.text(g, `${d.name} [${d.team.name}]`, 110, H - 38, { size: 14, color: d.team.color, bold: true, shadow: false });
+      const atm = GAME.activeTeam(), aiL = atm && atm.ai ? ` · KI ${AI_LEVELS[atm.ai].name}` : '';
+      this.text(g, `${d.name} [${d.team.name}${aiL}]`, 110, H - 38, { size: 14, color: d.team.color, bold: true, shadow: false });
       const w = GAME.weapon(), am = GAME.ammoOf(GAME.activeTeam(), w);
       let extra = w.fuse ? `  Zünder ${GAME.fuse}s` : w.shots > 1 ? `  Schuss ${Math.min(GAME.shotsFired + 1, w.shots)}/${w.shots}` : '';
       if (w.rotate) extra = `  ${Math.round(GAME.girderAngle * 180 / Math.PI) % 360}°`;
@@ -1540,7 +1763,7 @@ const UI = {
       const max = tm.devs.length * CONFIG.START_NERVES;
       const yy = ty + 6 + i * rowH;
       const isTurn = GAME.turnTeam === i && GAME.state !== 'over';
-      this.text(g, (isTurn ? '>' : ' ') + tm.def.name, tx + 6, yy + 11, { size: 11, color: tm.alive ? tm.def.color : '#666', shadow: false });
+      this.text(g, (isTurn ? '>' : ' ') + tm.def.name + (tm.ai ? '*' : ''), tx + 6, yy + 11, { size: 11, color: tm.alive ? tm.def.color : '#666', shadow: false });
       g.fillStyle = '#222'; g.fillRect(tx + 110, yy + 2, bw, 10);
       g.fillStyle = tm.def.color; g.fillRect(tx + 110, yy + 2, Math.round(bw * clamp(tot / max, 0, 1)), 10);
     });
@@ -1722,7 +1945,8 @@ const GAME = {
     this.seed = seed >>> 0;
     const saved = Storage.load(); saved.lastSeed = this.seed; Storage.save(saved);
     try {
-      const h = `#seed=${this.seed}&teams=${match.teams.join(',')}&size=${match.devsPerTeam}`;
+      const aiStr = Object.entries(match.ai || {}).map(([k, v]) => k + ':' + v).join(',');
+      const h = `#seed=${this.seed}&teams=${match.teams.join(',')}&size=${match.devsPerTeam}` + (aiStr ? `&ai=${aiStr}` : '');
       history.replaceState(null, '', h);
     } catch (e) { /* file:// may refuse */ }
     if (!this.terrain) this.terrain = new Terrain(CONFIG.WORLD_W, CONFIG.WORLD_H);
@@ -2322,9 +2546,11 @@ function frame(now) {
   if (teams.length >= 2) match.teams = [...new Set(teams)].slice(0, 4);
   const size = parseInt(params.get('size'), 10);
   if (size >= 1 && size <= 5) match.devsPerTeam = size;
+  match.ai = {};
+  for (const part of (params.get('ai') || '').split(',')) { const [k, lv] = part.split(':'); if (TEAMS[k] && AI_LEVELS[lv || 'senior']) match.ai[k] = lv || 'senior'; }
   GAME.newMatch(seed, match);
   canvas.focus();
-  window.BlameGame = { GAME, CONFIG, WEAPONS, TEAMS, THEMES, QUIPS, CAMERA, INPUT, AI, Projectile, Mine, Barrel, Crate };  // debug handle
+  window.BlameGame = { GAME, CONFIG, WEAPONS, TEAMS, THEMES, QUIPS, CAMERA, INPUT, AI, AI_LEVELS, Projectile, Mine, Barrel, Crate };  // debug handle
   requestAnimationFrame(frame);
 })();
 </script>
