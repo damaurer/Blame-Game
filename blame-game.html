@@ -3,9 +3,14 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 1.0.0 (Meilenstein M6)
+  VERSION: 1.1.0
 
   CHANGELOG
+  1.1.0 – Icons & Musik:
+    - Pixel-Art-Icons (12x12) für alle 22 Waffen im Waffenmenü und im HUD
+    - Chiptune-Soundtrack per Web Audio (Sequencer mit Vorausplanung): ruhig im Menü,
+      treibend im Match, schneller und nervöser in der Deadline
+    - Neue Einstellung "musik" (Lautstärke, gespeichert); Boss-Taste schaltet auch die Musik stumm
   1.0.0 – M6 Maps & Feinschliff:
     - 5 Map-Themen mit eigener Palette, Terrain-Textur, Parallax-Hintergrund, Deko und Geländeform:
       Großraumbüro, Serverraum, Kantine, Legacy-Codebase (Terrain aus Spaghetti-Code), Rechenzentrum im Wald
@@ -89,7 +94,7 @@
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -380,6 +385,7 @@ const AUDIO = {
       this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = this.noiseBuf.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      MUSIC.start();
     } catch (e) { this.ctx = null; }
   },
   tone(freq, dur, type = 'square', vol = 0.2, slideTo = null) {
@@ -1574,6 +1580,110 @@ const WEAPON_GRID = [
 ];
 
 /* =====================================================================
+   WEAPON ICONS  (12x12 pixel art, one string per row; '.' = transparent)
+   ===================================================================== */
+const ICON_PAL = {
+  k: '#111111', w: '#f2f2f2', r: '#d94a4a', o: '#ff8c1a', y: '#ffd23f', g: '#5fd86b', d: '#2e7a38', b: '#4f8cff',
+  c: '#3fe0e0', p: '#b84ad9', s: '#b8c0cc', z: '#5d6773', n: '#8a5a2b', t: '#e0b070', m: '#c58cff', e: '#7a4b1a',
+};
+const ICONS = {
+  gitpush:    ['............', '............', '..rr........', '..rrr.......', 'oy.rssssssr.', 'yoyrsssswsrr', 'oy.rssssssr.', '..rrr.......', '..rr........', '............', '............', '............'],
+  merge:      ['.....zz.....', '....z..z....', '.....kk.....', '....dggd....', '...dggggd...', '..dgwgggggd.', '..dggggggd..', '..dggggggd..', '..dgggggd...', '...dggggd...', '....dddd....', '............'],
+  forkbomb:   ['.....zz.....', '....kkkk....', '...kppppk...', '..kpwppppk..', '..kppppppk..', '..kppppppk..', '...kppppk...', '....kkkk....', '.p...p...p..', 'p.p.....p.p.', '............', '....p..p....'],
+  rmrf:       ['.....ww.....', '.....yy.....', '....yyyy....', '...yyyyyy...', '..yyywwyyy..', '..yywwwwyy..', '..yyywwyyy..', '..yyywwyyy..', '...yyyyyy...', '....yyyy....', '............', '............'],
+  flamewar:   ['.....y......', '....yoy.....', '.....o......', '....zss.....', '....zss.....', '...ooooo....', '..ooyyyoo...', '..oyyyyyo...', '..oyyryyo...', '..ooyyyoo...', '...ooooo....', '............'],
+  hotfix:     ['............', '............', '............', 'nnnnn.......', 'nnnnnzzzzzzz', 'nnnnnzzzzzz.', '.nnnnk......', '..nnn.......', '..nn....y.y.', '.........y..', '........y.y.', '............'],
+  forcepush:  ['..........tt', '.........ttt', '........ttt.', '.......ttt..', '......ttt...', '.....ttt....', '....ttt.....', '...nnt......', '..nnn.......', '.nnn........', '.nn.........', '............'],
+  refactoring:['............', '....ffff....', '...ffffff...', '...fkffkf...', '...ffffff...', '....ffff....', '.....bb.....', '...bbbbbb...', '....bbbb....', '.oy.b..b.yo.', 'oyo.......oy', '.o.........o'],
+  duck:       ['............', '......yyy...', '.....yyyyy..', '.....ykyyoo.', '.....yyyyoo.', '......yyy...', '.yyyyyyyyy..', 'yyyyyyyyyyy.', 'yyyyyyyyyyy.', '.yyyyyyyyy..', '..yyyyyyy...', '............'],
+  breaking:   ['......y.....', '.....y.o....', '......s.....', '....rrrr....', '....rwwr....', '....rrrr....', '....rrrr....', '....rwwr....', '....rrrr....', '....rrrr....', '............', '............'],
+  airstrike:  ['....k.......', '...kmk......', 'kkkkmkkkk...', '.mmmmmmmmk..', '...kmk......', '....k.......', '............', '......zz....', '......zz....', '.........zz.', '...zz....zz.', '...zz.......'],
+  monolith:   ['............', '...kkkkkk...', '...kzzzzk...', '...kzgzzk...', '...kzzzzk...', '...kzgzzk...', '...kzzzzk...', '...kzgzzk...', '...kzzzzk...', '...kzzzzk...', '...kkkkkk...', '..zz....zz..'],
+  reorg:      ['............', '.kkk...kkk..', '.kwk...kwk..', '.kkk...kkk..', '..k.....k...', '..kkkkkkk...', '.....k......', '....kkk.....', '....kwk.....', '....kkk.....', 'n.n.n.n.n.n.', '.n.n.n.n.n.n'],
+  legacy:     ['............', '............', '.....rr.....', '.....r......', '..kkkkkkkk..', '.kddddddddk.', '.kdgdddgddk.', '.kdgdddgddk.', '.kkkkkkkkkk.', '............', '............', '............'],
+  deepdive:   ['....zzzz....', '....zzzz....', '.....zz.....', '.....ss.....', '....ssss....', '.....ss.....', '....ssss....', '.....ss.....', '....ssss....', '.....ss.....', '......s.....', '............'],
+  grep:       ['............', '............', '..nn........', '.nnnzzzz....', '.nnnzzzzss..', '.nnnzzzzssyo', '..nnzzzzss..', '..nn........', '..nn........', '............', '............', '............'],
+  workaround: ['............', '............', '............', 'ssssssssssss', 'zzzzzzzzzzzz', '.z..z..z..z.', 'zzzzzzzzzzzz', 'ssssssssssss', '............', '............', '............', '............'],
+  lankabel:   ['.......sss..', '......swsws.', '......sssss.', '.......bb...', '......b.....', '.....b......', '....b.......', '....b.......', '.....b......', '......b.....', '.......b....', '........b...'],
+  kaffee:     ['....w..w....', '.....w..w...', '....w..w....', '..wwwwwwww..', '..weeeeeewww', '..weeeeeew.w', '..weeeeeew.w', '..weeeeeewww', '..weeeeeew..', '...wwwwww...', '.wwwwwwwwww.', '............'],
+  homeoffice: ['.....rr.....', '....rrrr....', '...rrrrrr...', '..rrrrrrrr..', '.rrrrrrrrrr.', '..tttttttt..', '..tkkttbbt..', '..tkkttbbt..', '..tkkttttt..', '..tkkttttt..', '..tkkttttt..', '............'],
+  meeting:    ['..zzzzzzzz..', '.zwwwwwwwwz.', '.zwkkwwwwwz.', '.zwwwwkkwwz.', '.zwkkkwwwwz.', '.zwwwwwwwwz.', '.zzzzzzzzzz.', '......z.....', '.....zzz....', '............', 'b.b.b..y.y.y', '............'],
+  kuendigung: ['.n..........', '.nwwwwwww...', '.nwwwwwwww..', '.nwwwwwwwww.', '.nwwwwwwww..', '.nwwwwwww...', '.n..........', '.n..........', '.n..........', '.n..........', '.n..........', 'nnn.........'],
+};
+ICON_PAL.f = '#f0c8a0';
+const ICON_CACHE = {};
+function weaponIcon(key, scale = 2) {
+  const id = key + '@' + scale;
+  if (ICON_CACHE[id]) return ICON_CACHE[id];
+  const rows = ICONS[key], c = document.createElement('canvas');
+  c.width = c.height = 12 * scale;
+  const g = c.getContext('2d');
+  if (rows) rows.forEach((row, y) => { for (let x = 0; x < 12; x++) { const col = ICON_PAL[row[x]]; if (col) { g.fillStyle = col; g.fillRect(x * scale, y * scale, scale, scale); } } });
+  return (ICON_CACHE[id] = c);
+}
+
+/* =====================================================================
+   MUSIC  (small chiptune sequencer, scheduled ahead on the Web Audio clock)
+   ===================================================================== */
+const SONGS = {
+  // chords as MIDI notes; patterns are 16 steps; arp digits index into the chord
+  menu:     { tempo: 84,  chords: [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]], bass: 'x.......x.......', arp: '0.1.2.1.0.1.2.1.', kick: '................', hat: '..x...x...x...x.', lead: null },
+  game:     { tempo: 112, chords: [[57, 60, 64], [57, 60, 64], [53, 57, 60], [55, 59, 62], [57, 60, 64], [57, 60, 64], [52, 55, 59], [52, 56, 59]],
+              bass: 'x..x..x.x..x..x.', arp: '0120012001200120', kick: 'x...x...x...x...', hat: '..x...x...x...xx',
+              lead: [76, 0, 74, 72, 0, 72, 69, 0, 72, 0, 74, 0, 76, 0, 0, 0] },
+  deadline: { tempo: 140, chords: [[57, 60, 64], [58, 62, 65], [57, 60, 64], [56, 59, 63]], bass: 'x.x.x.x.x.x.x.x.', arp: '0121012101210121', kick: 'x..xx..xx..xx..x', hat: 'xxxxxxxxxxxxxxxx',
+              lead: [81, 0, 80, 0, 81, 0, 76, 0, 77, 0, 76, 0, 74, 0, 72, 0] },
+};
+const midi = n => 440 * Math.pow(2, (n - 69) / 12);
+const MUSIC = {
+  gain: null, timer: null, song: null, step: 0, nextTime: 0,
+  start() {
+    const A = AUDIO;
+    if (!A.ctx || this.timer) return;
+    this.gain = A.ctx.createGain(); this.gain.connect(A.master); this.setVolume(SETTINGS.music / 100);
+    this.nextTime = A.ctx.currentTime + 0.1;
+    this.timer = setInterval(() => this.schedule(), 40);
+  },
+  setVolume(v) { if (this.gain) this.gain.gain.value = v * 0.55; },
+  setSong(name) { if (this.song !== name) { this.song = name; this.step = 0; } },
+  schedule() {
+    const A = AUDIO;
+    if (!A.ctx || !this.song || document.hidden) { if (A.ctx) this.nextTime = A.ctx.currentTime + 0.05; return; }
+    const S = SONGS[this.song];
+    if (this.nextTime < A.ctx.currentTime) this.nextTime = A.ctx.currentTime + 0.02;
+    while (this.nextTime < A.ctx.currentTime + 0.2) {
+      this.playStep(S, this.step, this.nextTime);
+      this.nextTime += 60 / S.tempo / 4; this.step++;
+    }
+  },
+  note(t, freq, dur, type, vol) {
+    const c = AUDIO.ctx, o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(this.gain); o.start(t); o.stop(t + dur + 0.02);
+  },
+  playStep(S, i, t) {
+    const s = i % 16, chord = S.chords[Math.floor(i / 16) % S.chords.length], len = 60 / S.tempo / 4;
+    if (S.bass[s] === 'x') this.note(t, midi(chord[0] - 24), len * 1.8, 'triangle', 0.35);
+    const a = S.arp[s];
+    if (a !== '.') this.note(t, midi(chord[+a] + 12), len * 0.9, 'square', 0.05);
+    if (S.lead && S.lead[s] && Math.floor(i / 16) % 2 === 1) this.note(t, midi(S.lead[s]), len * 1.6, 'square', 0.06);
+    if (S.kick[s] === 'x') {
+      const c = AUDIO.ctx, o = c.createOscillator(), g = c.createGain();
+      o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.12);
+      g.gain.setValueAtTime(0.4, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      o.connect(g); g.connect(this.gain); o.start(t); o.stop(t + 0.17);
+    }
+    if (S.hat[s] === 'x') {
+      const c = AUDIO.ctx, src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+      src.buffer = AUDIO.noiseBuf; f.type = 'highpass'; f.frequency.value = 7000;
+      g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+      src.connect(f); f.connect(g); g.connect(this.gain); src.start(t, Math.random()); src.stop(t + 0.05);
+    }
+  },
+};
+
+/* =====================================================================
    AI  (ballistic simulation: try many angles/powers, score the impact)
    Levels: Praktikant (ungenau, ignoriert Wind), Senior (gut),
            Staff Engineer (gefährlich: feine Suche, Wind, mehr Waffen, sucht Position)
@@ -1908,7 +2018,8 @@ const UI = {
       const frozen = GAME.state === 'flight' || GAME.state === 'settle';
       this.text(g, frozen ? '--' : String(secs), 52, H - 17, { size: 24, align: 'center', bold: true, shadow: false,
         color: urgent ? ((GAME.tick >> 3) & 1 ? '#ff4040' : '#fff') : retreat ? '#ffd23f' : '#fff' });
-      this.panel(g, 100, H - 58, 330, 48);
+      this.panel(g, 100, H - 58, 364, 48);
+      g.drawImage(weaponIcon(GAME.weapon().key), 432, H - 50);
       const atm = GAME.activeTeam(), aiL = atm && atm.ai ? ` · KI ${AI_LEVELS[atm.ai].name}` : '';
       this.text(g, `${d.name} [${d.team.name}${aiL}]`, 110, H - 38, { size: 14, color: d.team.color, bold: true, shadow: false });
       const w = GAME.weapon(), am = GAME.ammoOf(GAME.activeTeam(), w);
@@ -1997,7 +2108,8 @@ const UI = {
       g.fillStyle = key === hoverKey ? '#2a3a2e' : '#151a24'; g.fillRect(tx, ty, m.tw, m.th);
       g.fillStyle = off ? '#333' : w.color; g.fillRect(tx, ty, m.tw, 3);
       if (key === tm.weapon) { g.strokeStyle = '#7dffa8'; g.lineWidth = 2; g.strokeRect(tx + 1, ty + 1, m.tw - 2, m.th - 2); }
-      this.text(g, w.abbr, tx + m.tw / 2, ty + 25, { size: 13, align: 'center', bold: true, color: off ? '#555' : '#e6e6e6', shadow: false });
+      g.globalAlpha = off ? 0.25 : 1; g.drawImage(weaponIcon(key), tx + (m.tw - 24) / 2, ty + 5); g.globalAlpha = 1;
+      this.text(g, w.abbr, tx + 4, ty + m.th - 4, { size: 9, color: off ? '#555' : '#9aa4ad', shadow: false });
       this.text(g, am === Infinity ? '∞' : String(am), tx + m.tw - 5, ty + m.th - 5, { size: 10, align: 'right', color: off ? '#555' : '#9fd8ff', shadow: false });
     }));
     const hw = WEAPONS[hoverKey];
@@ -2070,7 +2182,7 @@ const UI = {
    MENUS  (terminal main menu, match setup, config, teams, stats)
    ===================================================================== */
 const SETTINGS = {
-  volume: 60, screenshake: true, particles: true, showHelp: true,
+  volume: 60, music: 40, screenshake: true, particles: true, showHelp: true,
   turnTime: 45, devsPerTeam: 3, deadlineRound: 8, ammo: 'standard',
 };
 const CONTROLLERS = [null, 'intern', 'senior', 'staff'];
@@ -2081,6 +2193,7 @@ function applySettings() {
   CONFIG.PARTICLES = SETTINGS.particles;
   UI.showHelp = SETTINGS.showHelp;
   AUDIO.setVolume(SETTINGS.volume / 100);
+  MUSIC.setVolume(SETTINGS.music / 100);
 }
 function saveSettings() { const d = Storage.load(); d.settings = { ...SETTINGS }; Storage.save(d); }
 function saveTeamNames() {
@@ -2190,6 +2303,7 @@ const MENUS = {
         const bool = k => ({ value: () => SETTINGS[k] ? 'an' : 'aus', act: () => { SETTINGS[k] = !SETTINGS[k]; this.changed(); }, left: () => { SETTINGS[k] = !SETTINGS[k]; this.changed(); }, right: () => { SETTINGS[k] = !SETTINGS[k]; this.changed(); } });
         return [
           { label: 'lautstärke', ...num('volume', 0, 100, 10, ' %') },
+          { label: 'musik', ...num('music', 0, 100, 10, ' %') },
           { label: 'screenshake', ...bool('screenshake') },
           { label: 'partikel', ...bool('particles') },
           { label: 'hilfe-box', ...bool('showHelp') },
@@ -3147,6 +3261,7 @@ const STEP = 1000 / CONFIG.TICK_HZ;
 let lastTime = performance.now(), acc = 0, fpsAcc = 0, fpsFrames = 0;
 function appUpdate() {
   if (INPUT.wasPressed('Escape')) BOSS.toggle();
+  MUSIC.setSong(APP.screen === 'menu' || GAME.state === 'over' ? 'menu' : GAME.deadline ? 'deadline' : 'game');
   if (BOSS.on) { BOSS.update(); return; }
   if (APP.screen === 'menu') MENUS.update(); else GAME.update();
 }
@@ -3181,7 +3296,7 @@ function frame(now) {
   // "#play" in the URL hash skips the menu (handy for testing); otherwise start in the terminal menu
   if (params.has('play')) MENUS.launch(match, seed); else APP.screen = 'menu';
   canvas.focus();
-  window.BlameGame = { APP, MENUS, BOSS, SETTINGS, GAME, CONFIG, WEAPONS, TEAMS, THEMES, QUIPS, CAMERA, INPUT, AI, AI_LEVELS, Projectile, Mine, Barrel, Crate };  // debug handle
+  window.BlameGame = { MUSIC, ICONS, APP, MENUS, BOSS, SETTINGS, GAME, CONFIG, WEAPONS, TEAMS, THEMES, QUIPS, CAMERA, INPUT, AI, AI_LEVELS, Projectile, Mine, Barrel, Crate };  // debug handle
   requestAnimationFrame(frame);
 })();
 </script>

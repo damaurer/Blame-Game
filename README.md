@@ -5,7 +5,8 @@ Produktion ist down. Niemand weiß, wer schuld ist. Das Postmortem-Meeting eskal
 Rundenbasiertes Artillerie-Spiel mit IT-Humor, komplett in **einer HTML-Datei**: offline, ohne Installation, ohne Abhängigkeiten.
 
 ## Spielen
-`blame-game.html` herunterladen und per Doppelklick im Browser öffnen (Chrome, Edge, Firefox).
+- Online: https://damaurer.github.io/Blame-Game/ (GitHub Pages)
+- Offline: `blame-game.html` herunterladen und per Doppelklick im Browser öffnen (Chrome, Edge, Firefox).
 
 ## Modi
 - `start --quick`: 3 gegen 3 gegen die KI, kleine Map, passt in einen Build
