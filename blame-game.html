@@ -3,9 +3,19 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 0.4.0 (Meilenstein M4)
+  VERSION: 0.5.0 (Meilenstein M5)
 
   CHANGELOG
+  0.5.0 – M5 Menüs & Präsentation:
+    - Hauptmenü im Terminal-Look: start --quick / --vs-ai / --hotseat, teams --rename, config, stats, exit
+    - Match-Setup: 2–4 Teams, Mensch oder KI (3 Stufen) pro Team, Teamgröße, Seed eintippen, Munition
+    - Schnelles Match: 3 gegen 3 gegen KI-Senior, kleine Map, 30-s-Züge, Deadline ab Runde 5
+    - Einstellungen (Lautstärke, Screenshake, Partikel, Hilfe, Zugzeit, Teamgröße, Deadline, Munition),
+      Teamnamen und Statistiken werden in localStorage gespeichert (immer try/catch)
+    - Esc = Boss-Taste: Fake-IDE mit laufendem Build-Log, Spiel pausiert und stumm
+    - Sprechblasen-"Blips" pro Team-Stimme, Team-Sprüche, mehr Todes-/Treffer-Sprüche
+    - Postmortem-Bericht: Timeline, Root Cause, Meister Schaden, Selbstabschuss, MVP, Action Items
+    - Pause-Menü (P, Q = Hauptmenü), nach Spielende M = Hauptmenü
   0.4.0 – M4 KI-Gegner:
     - KI simuliert ballistische Schüsse (viele Winkel/Kräfte/Zünder) und bewertet den Einschlag
       (Schaden an Gegnern, Kills, Eigen- und Teamschaden, Server-Racks in der Nähe)
@@ -71,7 +81,7 @@
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -168,26 +178,35 @@ const Storage = {
    ===================================================================== */
 const TEAMS = {
   backend:    { name: 'Backend',     color: '#4f8cff', dark: '#2a4f9e', accessory: 'hoodie',
-                devs: ['Kevin (Senior)', 'Der Monolith-Flüsterer', 'Null-Pointer-Nina', 'Cron-Jörg', 'Query-Quentin'] },
+                devs: ['Kevin (Senior)', 'Der Monolith-Flüsterer', 'Null-Pointer-Nina', 'Cron-Jörg', 'Query-Quentin'],
+                voice: 0.8, quips: ['Das Backend war das nicht. Das ist ein Frontend-Problem.', 'Läuft bei mir im Log.', 'Wer hat die Migration gestartet?!'] },
   frontend:   { name: 'Frontend',    color: '#ff5fa2', dark: '#a8306a', accessory: 'headphones',
-                devs: ['CSS-Chris', 'Pixel-Paula', 'Flexbox-Finn', 'Div-Diana', 'z-index-Zoe'] },
+                devs: ['CSS-Chris', 'Pixel-Paula', 'Flexbox-Finn', 'Div-Diana', 'z-index-Zoe'],
+                voice: 1.3, quips: ['Das ist nur ein Cache-Problem!', 'Im alten Browser sah das anders aus.', 'Die API liefert Müll!'] },
   devops:     { name: 'DevOps',      color: '#ffb03b', dark: '#a86a12', accessory: 'pager',
-                devs: ['YAML-Yannick', 'On-Call-Olga', 'Pipeline-Pete', 'Helm-Hanna', 'Rollback-Ralf'] },
+                devs: ['YAML-Yannick', 'On-Call-Olga', 'Pipeline-Pete', 'Helm-Hanna', 'Rollback-Ralf'],
+                voice: 1.0, quips: ['Mein Pager vibriert schon wieder.', 'Falsche Einrückung im YAML!', 'Die Pipeline war grün!'] },
   qa:         { name: 'QA',          color: '#5fd86b', dark: '#2e8a38', accessory: 'magnifier',
-                devs: ['Edge-Case-Emma', 'Regression-Rolf', 'Flaky-Fritz', 'Repro-Rita', 'Smoke-Sam'] },
+                devs: ['Edge-Case-Emma', 'Regression-Rolf', 'Flaky-Fritz', 'Repro-Rita', 'Smoke-Sam'],
+                voice: 1.15, quips: ['Hab ich doch gesagt!', 'Ticket ist schon angelegt.', 'Steht so in meinem Testplan.'] },
   management: { name: 'Management',  color: '#c58cff', dark: '#6f43a3', accessory: 'tie',
-                devs: ['Synergie-Sven', 'KPI-Karin', 'Roadmap-Rüdiger', 'Stakeholder-Steffi', 'Alignment-Achim'] },
+                devs: ['Synergie-Sven', 'KPI-Karin', 'Roadmap-Rüdiger', 'Stakeholder-Steffi', 'Alignment-Achim'],
+                voice: 0.9, quips: ['Lasst uns das offline klären.', 'Das war nicht im Scope!', 'Ich brauche dazu eine Folie.'] },
   ai:         { name: 'KI-Agenten',  color: '#3fe0e0', dark: '#1d8a8a', accessory: 'robot',
-                devs: ['Agent-7b', 'Prompt-Paul', 'Token-Tina', 'Halluzi-Nator', 'LLM-Lotte'] },
+                devs: ['Agent-7b', 'Prompt-Paul', 'Token-Tina', 'Halluzi-Nator', 'LLM-Lotte'],
+                voice: 1.6, quips: ['Als KI-Modell kann ich keinen Schmerz fühlen. Aua.', 'Kontextfenster überschritten.', 'Ich entschuldige mich für die Verwirrung.'] },
 };
 
 const QUIPS = {
   hit:   ['Works on my machine!', 'Das war schon kaputt!', 'Ist ein Feature!', 'Wer hat das reviewed?!',
-          'Kann ich nicht reproduzieren.', 'Das ist nicht mein Ticket!', 'Autsch. Blocker!'],
+          'Kann ich nicht reproduzieren.', 'Das ist nicht mein Ticket!', 'Autsch. Blocker!', 'Steht nicht in der Doku!',
+          'Das ist ein Known Issue.', 'Bitte mit Logs!', 'Das ist Prio 1!', 'Ich war im Urlaub!'],
   fall:  ['Rollback! Rollback!', 'Das war nicht im Sprint.', 'Ich bin nur kurz gestolpert.'],
   self:  ['Wer hat das deployed?!', 'Ups. Force-pushed auf main.', 'Das war ein Test.'],
   death: ['{n} hat den Build gebrochen.', '{n} wurde wegrationalisiert.', '{n} hat sich selbst deprecated.',
-          '{n} ist jetzt "auf eigenen Wunsch" gegangen.', '{n} hat den Merge-Konflikt verloren.'],
+          '{n} ist jetzt "auf eigenen Wunsch" gegangen.', '{n} hat den Merge-Konflikt verloren.',
+          '{n}: Status auf "Won\'t fix" gesetzt.', '{n} wurde in ein anderes Projekt "verschoben".', '{n} hat einen Timeout bekommen.',
+          '{n} ist jetzt Legacy.', '{n}: Exit Code 137.'],
   devnull: ['{n} wurde nach /dev/null umgeleitet.', '{n}: 0 Bytes geschrieben.', '{n} ist jetzt im Archiv.'],
   timeout: ['{n}: "Lass uns das offline klären."', '{n} hat das Standup überzogen.', '{n}: "Können wir das parken?"'],
   win:   ['Root Cause gefunden: die anderen.', 'Postmortem einstimmig beschlossen.', 'Blameless? Nicht heute.'],
@@ -198,6 +217,9 @@ const QUIPS = {
   aiThink: ['Ich schätze das auf 3 Story Points.', 'Kurz ins Wiki schauen...', 'Moment, ich rechne die Flugbahn.', 'Das hab ich schon mal gemacht. Glaub ich.'],
   aiThinkBot: ['Moment, ich prompte das kurz.', 'Generiere Lösung... (Konfidenz: 97 %)', 'Laut Kontextfenster ist das einfach.'],
   hallucinate: ['Laut meinen Trainingsdaten ist das korrekt.', 'Ich bin mir zu 100 % sicher.', 'Quelle: vertrau mir.'],
+  actions: ['Mehr Tests schreiben (wird nie passieren).', 'Kommunikation verbessern.', 'Monitoring einführen. Irgendwann.',
+          'Runbook aktualisieren (gibt es eins?).', 'Ein Meeting zur Vermeidung von Meetings ansetzen.', 'Deploys freitags verbieten.',
+          'Code-Review ernster nehmen.', 'Die Schuld gerecht verteilen. Auf die anderen.', 'Kaffeemaschine redundant auslegen.'],
   boom:  ['PUSHED!', 'CONFLICT!', 'MERGED!', 'REJECTED!', '--force', '403'],
 };
 
@@ -225,7 +247,7 @@ const AUDIO = {
       if (!AC) return;
       this.ctx = new AC();
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.volume;
+      this.master.gain.value = this.muted ? 0 : this.volume;
       this.master.connect(this.ctx.destination);
       const len = this.ctx.sampleRate * 1.5;
       this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -256,6 +278,14 @@ const AUDIO = {
   land()    { this.noise(0.08, 0.15, 600, 100); },
   hurt()    { this.tone(400, 0.18, 'sawtooth', 0.08, 140); },
   splash()  { for (let i = 0; i < 4; i++) setTimeout(() => this.tone(800 + Math.random() * 800, 0.06, 'square', 0.05), i * 50); },
+  setVolume(v) { this.volume = v; if (this.master && !this.muted) this.master.gain.value = v; },
+  mute(on) { this.muted = on; if (this.master) this.master.gain.value = on ? 0 : this.volume; },
+  // speech bubble "blips": one short square blip per syllable-ish chunk, pitched by team voice
+  speak(text, voice = 1) {
+    if (!this.ctx) return;
+    const n = Math.min(10, Math.ceil(text.length / 4));
+    for (let i = 0; i < n; i++) setTimeout(() => this.tone((380 + Math.random() * 160) * voice, 0.045, 'square', 0.035), i * 55);
+  },
   tick()    { this.tone(1400, 0.03, 'square', 0.04); },
   throw()   { this.noise(0.12, 0.12, 2000, 600); },
   shot()    { this.noise(0.25, 0.5, 5000, 300); this.tone(140, 0.12, 'square', 0.12, 60); },
@@ -307,12 +337,12 @@ const ctx = canvas.getContext('2d');
 ctx.imageSmoothingEnabled = false;
 
 const INPUT = {
-  down: new Set(), pressed: new Set(), released: new Set(), clicks: [],
+  down: new Set(), pressed: new Set(), released: new Set(), clicks: [], typed: [],
   mouse: { x: 0, y: 0, inside: false, dragging: false, dragStartX: 0, dragStartY: 0, camStartX: 0, camStartY: 0, moved: 0 },
   isDown(k) { return this.down.has(k); },
   wasPressed(k) { return this.pressed.has(k); },
   wasReleased(k) { return this.released.has(k); },
-  endTick() { this.pressed.clear(); this.released.clear(); this.clicks.length = 0; },
+  endTick() { this.pressed.clear(); this.released.clear(); this.clicks.length = 0; this.typed.length = 0; },
 };
 const BLOCKED_KEYS = new Set(['Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'Enter', 'Backspace', 'Tab']);
 window.addEventListener('keydown', e => {
@@ -320,6 +350,7 @@ window.addEventListener('keydown', e => {
   if (BLOCKED_KEYS.has(e.code)) e.preventDefault();
   if (!INPUT.down.has(e.code)) INPUT.pressed.add(e.code);
   INPUT.down.add(e.code);
+  if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey) INPUT.typed.push(e.key);
 });
 window.addEventListener('keyup', e => {
   if (BLOCKED_KEYS.has(e.code)) e.preventDefault();
@@ -535,7 +566,7 @@ class Terrain {
         const dx = x - cx, d2 = dx * dx + dy * dy, i = y * w + x;
         if (d2 <= r2) { mask[i] = 0; px[i] = 0; }
         else if (d2 <= rim2 && mask[i] === 1) {
-          const p = px[i], f = THEMES.office.burnt;
+          const p = px[i], f = GAME.theme.burnt;
           px[i] = rgb32(((p & 255) * f) | 0, (((p >> 8) & 255) * f) | 0, (((p >> 16) & 255) * f) | 0);
           mask[i] = 2;
         }
@@ -586,7 +617,7 @@ class Dev {
     this.stats = { dmg: 0, self: 0, kills: 0, shots: 0 };
     this.lastFireHurt = -99;
   }
-  say(text, ticks = 130) { this.bubble = { text, ticks }; AUDIO.blip(1.2); }
+  say(text, ticks = 130) { this.bubble = { text, ticks }; AUDIO.speak(text, this.team.voice || 1); }
   center() { return { x: this.x, y: this.y - DEV_H / 2 }; }
   aimVec() { return { x: Math.cos(this.aim) * this.facing, y: Math.sin(this.aim) }; }
   hand() { return { x: this.x, y: this.y - 8 }; }
@@ -603,7 +634,7 @@ class Dev {
     else if (source === 'fall') this.say(pick(QUIPS.fall));
     else if (source === 'self') this.say(pick(QUIPS.self));
     else if (source === 'fire') { if (!this.bubble) this.say(pick(QUIPS.fire)); }
-    else this.say(pick(QUIPS.hit));
+    else this.say(Math.random() < 0.4 ? pick(this.team.quips) : pick(QUIPS.hit));
     return amount;
   }
 
@@ -1774,7 +1805,7 @@ const UI = {
         '↑/↓ zielen   Leertaste: feuern (halten = Kraft)',
         'Tab/Rechtsklick: Waffen   1–5: Zünder   Klick: Ziel',
         'Maus-Drag/-Rand: Kamera   C: Kamera zurück',
-        'R: neues Match   P: Pause   H: Hilfe aus/an',
+        'Shift+R: neue Map  P: Pause  H: Hilfe  Esc: Boss',
       ];
       this.panel(g, W - 410, H - 110, 400, 100);
       lines.forEach((l, i) => this.text(g, l, W - 398, H - 90 + i * 18, { size: 12, color: '#c9d1d9', shadow: false }));
@@ -1803,7 +1834,7 @@ const UI = {
     if (GAME.paused) {
       g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(0, 0, W, H);
       this.text(g, '|| PAUSE – "Bin kurz im Meeting"', W / 2, H / 2, { size: 22, align: 'center', color: '#fff', bold: true });
-      this.text(g, 'P zum Fortsetzen', W / 2, H / 2 + 28, { size: 14, align: 'center', color: '#aaa' });
+      this.text(g, 'P: weiter   Q: zurück ins Hauptmenü (Match verlassen)', W / 2, H / 2 + 28, { size: 14, align: 'center', color: '#aaa' });
     }
   },
 
@@ -1863,38 +1894,377 @@ const UI = {
     if (w.key === 'homeoffice') { g.strokeStyle = 'rgba(63,224,224,0.7)'; g.strokeRect(mx - 5.5, my - 8.5, 10, 17); }
   },
 
-  // M2 draft of the victory screen (full version in M5)
+  // Postmortem report (victory screen)
   drawPostmortem(g) {
     const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H, r = GAME.result;
     if (!r) return;
-    const pw = 620, ph = r.mvp && r.selfie ? 262 : 238, px = W / 2 - pw / 2, py = H / 2 - ph / 2 + 10;
-    g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(0, 0, W, H);
-    this.panel(g, px, py, pw, ph, 0.95);
-    let y = py + 34;
-    const line = (s, color = '#ddd', size = 14, bold = false) => { this.text(g, s, px + 24, y, { size, color, bold, shadow: false }); y += size + 10; };
-    line('POSTMORTEM-BERICHT  (Entwurf)', '#7dffa8', 18, true);
-    line('Incident: Produktion down. Dauer: ' + GAME.round + ' Runde(n).', '#aaa', 13);
-    y += 4;
+    const pw = 760, ph = 560, px = W / 2 - pw / 2, py = H / 2 - ph / 2;
+    g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#f4f1e8'; g.fillRect(px, py, pw, ph);
+    g.fillStyle = '#d94a4a'; g.fillRect(px, py, pw, 6);
+    let y = py + 40;
+    const L = (s, o = {}) => { this.text(g, s, px + 30 + (o.indent || 0), y, { size: o.size || 14, color: o.color || '#2a2a33', bold: !!o.bold, shadow: false }); y += (o.size || 14) + (o.gap ?? 8); };
+    L(`POSTMORTEM-BERICHT  #INC-${String(GAME.seed % 10000).padStart(4, '0')}`, { size: 22, bold: true, color: '#111' });
+    const mins = Math.floor(GAME.matchTicks / 3600), secs = Math.floor(GAME.matchTicks / 60) % 60;
+    L(`Status: Resolved (durch Eliminierung) · Dauer: ${GAME.round} Runden, ${mins}:${String(secs).padStart(2, '0')} min · Blameless: nein`, { size: 12, color: '#666', gap: 14 });
     if (r.winner) {
-      line(`Verfasser:   Team ${r.winner.def.name}`, r.winner.def.color, 15, true);
-      line(`Root Cause:  ${r.losers.map(t => t.def.name).join(', ')}`, '#ff8a8a', 15, true);
+      L(`Verfasser:   Team ${r.winner.def.name}`, { size: 16, bold: true, color: r.winner.def.dark });
+      L(`Root Cause:  Team ${r.losers.map(t => t.def.name).join(', Team ')}`, { size: 16, bold: true, color: '#b3122e', gap: 14 });
     } else {
-      line('Verfasser:   niemand. Alle sind raus.', '#ffd23f', 15, true);
-      line('Root Cause:  alle. Wie immer.', '#ff8a8a', 15, true);
+      L('Verfasser:   niemand. Alle sind raus.', { size: 16, bold: true });
+      L('Root Cause:  alle. Wie immer.', { size: 16, bold: true, color: '#b3122e', gap: 14 });
     }
-    y += 4;
-    if (r.mvp) line(`Meister Schaden: ${r.mvp.name} (${r.mvp.stats.dmg} Nerven)`);
-    if (r.selfie) line(`Peinlichster Selbstabschuss: ${r.selfie.name} (${r.selfie.stats.self})`);
-    line('Fazit: ' + r.quote, '#bbb', 13);
-    y += 6;
-    line('[Enter] Rematch, gleiche Map   [R] neues Match', '#7dffa8', 13);
+    L('Timeline', { bold: true });
+    const ev = GAME.events.slice(-5);
+    if (!ev.length) L('- keine Verluste. Verdächtig.', { size: 12, indent: 10, gap: 5 });
+    for (const e of ev) L(`- Runde ${e.round}: ${e.text}`, { size: 12, indent: 10, gap: 5 });
+    y += 8;
+    L('Kennzahlen', { bold: true });
+    const K = (s) => L(s, { size: 12, indent: 10, gap: 5 });
+    K(`MVP: ${r.best ? `${r.best.name} (${r.best.stats.kills} Kills, ${r.best.stats.dmg} Nerven Schaden)` : '-'}`);
+    K(`Meister Schaden: ${r.mvp ? `${r.mvp.name} (${r.mvp.stats.dmg} Nerven)` : 'niemand hat irgendwas getroffen'}`);
+    K(`Peinlichster Selbstabschuss: ${r.selfie ? `${r.selfie.name} (${r.selfie.stats.self} Nerven an sich selbst)` : 'keiner. Respekt.'}`);
+    K(`Häufigstes Ziel von /dev/null: ${r.devnull ? `Team ${r.devnull.team} (${r.devnull.n}x)` : '-'}`);
+    K(`Abgefeuerte Aktionen: ${r.shots}`);
+    y += 8;
+    L('Action Items', { bold: true });
+    for (const a of r.actions) L(`[ ] ${a}`, { size: 12, indent: 10, gap: 5 });
+    y = py + ph - 22;
+    this.text(g, 'Fazit: ' + r.quote, px + 30, y - 22, { size: 12, color: '#444', shadow: false });
+    this.text(g, '[Enter] Rematch, gleiche Map    [R] neue Map    [M] Hauptmenü', px + 30, y, { size: 13, color: '#1a7a30', bold: true, shadow: false });
   },
 };
 
 /* =====================================================================
-   MENUS  (M5 – terminal main menu, config, boss key)
+   MENUS  (terminal main menu, match setup, config, teams, stats)
    ===================================================================== */
-const MENUS = { /* placeholder */ };
+const SETTINGS = {
+  volume: 60, screenshake: true, particles: true, showHelp: true,
+  turnTime: 45, devsPerTeam: 3, deadlineRound: 8, ammo: 'standard',
+};
+const CONTROLLERS = [null, 'intern', 'senior', 'staff'];
+const controllerName = c => c ? 'KI ' + AI_LEVELS[c].name : 'Mensch';
+
+function applySettings() {
+  CONFIG.SCREENSHAKE = SETTINGS.screenshake;
+  CONFIG.PARTICLES = SETTINGS.particles;
+  UI.showHelp = SETTINGS.showHelp;
+  AUDIO.setVolume(SETTINGS.volume / 100);
+}
+function saveSettings() { const d = Storage.load(); d.settings = { ...SETTINGS }; Storage.save(d); }
+function saveTeamNames() {
+  const d = Storage.load(); d.teamNames = {};
+  for (const [k, t] of Object.entries(TEAMS)) if (t.name !== t.defaultName) d.teamNames[k] = t.name;
+  Storage.save(d);
+}
+function loadPersistent() {
+  const d = Storage.load();
+  for (const t of Object.values(TEAMS)) t.defaultName = t.defaultName || t.name;
+  if (d.settings) for (const k of Object.keys(SETTINGS)) if (d.settings[k] !== undefined) SETTINGS[k] = d.settings[k];
+  if (d.teamNames) for (const [k, n] of Object.entries(d.teamNames)) if (TEAMS[k] && typeof n === 'string' && n.trim()) TEAMS[k].name = n.slice(0, 18);
+  applySettings();
+}
+function recordMatchStats(res) {
+  const d = Storage.load();
+  const st = d.stats || { matches: 0, wins: {}, rounds: 0, selfDmg: 0, devnull: 0, quickest: null };
+  st.matches++; st.rounds += GAME.round;
+  if (res.winner) st.wins[res.winner.key] = (st.wins[res.winner.key] || 0) + 1;
+  for (const dv of GAME.devs) st.selfDmg += dv.stats.self;
+  st.devnull += GAME.events.filter(e => e.cause === 'devnull').length;
+  if (res.winner && (!st.quickest || GAME.round < st.quickest)) st.quickest = GAME.round;
+  d.stats = st; Storage.save(d);
+}
+
+const APP = { screen: 'menu' };
+
+const MENUS = {
+  screen: 'main', sel: 0, edit: null, t: 0, msg: null,
+  setup: null,   // { mode, slots: [{ team, ctrl }], size, seed, theme, ammo }
+
+  open(screen) {
+    if (this.screen === 'main') this.mainSel = this.sel;
+    this.screen = screen; this.sel = screen === 'main' ? (this.mainSel || 0) : 0; this.edit = null; this.msg = null; AUDIO.blip(1.3);
+  },
+  toMain() { APP.screen = 'menu'; this.open('main'); AUDIO.chargeStop(); },
+
+  newSetup(mode) {
+    const keys = Object.keys(TEAMS);
+    const slots = mode === 'hotseat'
+      ? [{ team: 'backend', ctrl: null }, { team: 'frontend', ctrl: null }]
+      : [{ team: 'backend', ctrl: null }, { team: 'frontend', ctrl: 'senior' }];
+    void keys;
+    this.setup = { mode, slots, size: SETTINGS.devsPerTeam, seed: (Math.random() * 1e9) | 0, theme: 'random', ammo: SETTINGS.ammo };
+  },
+
+  startQuick() {
+    const others = Object.keys(TEAMS).filter(k => k !== 'backend');
+    const opp = pick(others);
+    this.launch({
+      teams: ['backend', opp], devsPerTeam: 3, turnTime: 30, retreatTime: 3, deadlineRound: 5, deadlineRise: 34,
+      ammo: SETTINGS.ammo, mines: 3, barrels: 3, crateChance: 0.6, windMax: 1, ai: { [opp]: 'senior' },
+      worldW: 1700, worldH: 1000, theme: 'random',
+    }, (Math.random() * 1e9) | 0);
+  },
+
+  startSetup() {
+    const S = this.setup, ai = {};
+    for (const sl of S.slots) if (sl.ctrl) ai[sl.team] = sl.ctrl;
+    this.launch({
+      ...CONFIG.MATCH, teams: S.slots.map(s => s.team), devsPerTeam: S.size, turnTime: SETTINGS.turnTime,
+      deadlineRound: SETTINGS.deadlineRound, ammo: S.ammo, ai, theme: S.theme,
+      worldW: CONFIG.WORLD_W, worldH: CONFIG.WORLD_H,
+    }, S.seed);
+  },
+
+  launch(match, seed) {
+    APP.screen = 'game';
+    GAME.newMatch(seed, match);
+  },
+
+  // ---- screen definitions: arrays of items { label, value?, desc?, act?, left?, right? } ----
+  items() {
+    const S = this.setup;
+    switch (this.screen) {
+      case 'main': return [
+        { label: 'start --quick', desc: 'Schnelles Match: 3 gegen 3 gegen die KI, kleine Map. Passt in einen Build.', act: () => this.startQuick() },
+        { label: 'start --vs-ai', desc: 'Du gegen 1 bis 3 KI-Teams.', act: () => { this.newSetup('ai'); this.open('setup'); } },
+        { label: 'start --hotseat', desc: '2 bis 4 Spieler an einem Rechner. Tastatur weiterreichen.', act: () => { this.newSetup('hotseat'); this.open('setup'); } },
+        { label: 'teams --rename', desc: 'Teams umbenennen. Wird gespeichert.', act: () => this.open('teams') },
+        { label: 'config', desc: 'Lautstärke, Screenshake, Zugzeit, Teamgröße, Deadline.', act: () => this.open('config') },
+        { label: 'stats', desc: 'Wer hat wie oft die Schuld abgewälzt?', act: () => this.open('stats') },
+        { label: 'exit', desc: 'Feierabend.', act: () => { this.msg = 'logout: Session beendet. Du kannst den Tab jetzt schließen. (Oder einfach weiterspielen.)'; AUDIO.blip(0.5); } },
+      ];
+      case 'setup': {
+        const it = [];
+        S.slots.forEach((sl, i) => {
+          it.push({ label: `team[${i + 1}]`, value: () => `${TEAMS[sl.team].name}`, color: TEAMS[sl.team].color, desc: '←/→ Team wechseln.',
+            left: () => this.cycleTeam(i, -1), right: () => this.cycleTeam(i, 1) });
+          it.push({ label: `  steuerung`, value: () => controllerName(sl.ctrl), desc: '←/→ Mensch oder KI (Praktikant, Senior, Staff Engineer).',
+            left: () => this.cycleCtrl(i, -1), right: () => this.cycleCtrl(i, 1) });
+        });
+        if (S.slots.length < 4) it.push({ label: '+ team hinzufügen', desc: 'Bis zu 4 Teams.', act: () => this.addSlot() });
+        if (S.slots.length > 2) it.push({ label: '- letztes team entfernen', act: () => { S.slots.pop(); this.sel = Math.min(this.sel, this.items().length - 1); } });
+        it.push({ label: 'devs pro team', value: () => String(S.size), left: () => { S.size = clamp(S.size - 1, 3, 5); }, right: () => { S.size = clamp(S.size + 1, 3, 5); } });
+        it.push({ label: 'map-thema', value: () => S.theme === 'random' ? 'zufällig' : THEMES[S.theme].name, left: () => this.cycleTheme(-1), right: () => this.cycleTheme(1) });
+        it.push({ label: 'seed', value: () => this.edit && this.edit.key === 'seed' ? this.edit.buf + '█' : String(S.seed), desc: 'Enter: Seed eintippen. R: neuer Zufallsseed.',
+          act: () => { this.edit = { key: 'seed', buf: '', max: 10, digits: true, done: v => { if (v) S.seed = parseInt(v, 10) >>> 0; } }; } });
+        it.push({ label: 'munition', value: () => ({ standard: 'Standard', infinite: '∞ für alle', crates: 'nur aus Kisten' })[S.ammo],
+          left: () => this.cycleAmmo(-1), right: () => this.cycleAmmo(1) });
+        it.push({ label: 'git push origin match', desc: 'Los geht\'s.', act: () => this.startSetup(), accent: true });
+        it.push({ label: 'cd ..', act: () => this.open('main') });
+        return it;
+      }
+      case 'config': {
+        const num = (k, a, b, st, suffix = '') => ({ value: () => SETTINGS[k] + suffix, left: () => { SETTINGS[k] = clamp(SETTINGS[k] - st, a, b); this.changed(); }, right: () => { SETTINGS[k] = clamp(SETTINGS[k] + st, a, b); this.changed(); } });
+        const bool = k => ({ value: () => SETTINGS[k] ? 'an' : 'aus', act: () => { SETTINGS[k] = !SETTINGS[k]; this.changed(); }, left: () => { SETTINGS[k] = !SETTINGS[k]; this.changed(); }, right: () => { SETTINGS[k] = !SETTINGS[k]; this.changed(); } });
+        return [
+          { label: 'lautstärke', ...num('volume', 0, 100, 10, ' %') },
+          { label: 'screenshake', ...bool('screenshake') },
+          { label: 'partikel', ...bool('particles') },
+          { label: 'hilfe-box', ...bool('showHelp') },
+          { label: 'zugzeit (daily standup)', ...num('turnTime', 15, 90, 5, ' s') },
+          { label: 'devs pro team', ...num('devsPerTeam', 3, 5, 1) },
+          { label: 'runden bis deadline', ...num('deadlineRound', 3, 20, 1) },
+          { label: 'munition', value: () => ({ standard: 'Standard', infinite: '∞ für alle', crates: 'nur aus Kisten' })[SETTINGS.ammo],
+            left: () => { SETTINGS.ammo = this.nextOf(['standard', 'infinite', 'crates'], SETTINGS.ammo, -1); this.changed(); },
+            right: () => { SETTINGS.ammo = this.nextOf(['standard', 'infinite', 'crates'], SETTINGS.ammo, 1); this.changed(); } },
+          { label: 'cd ..', act: () => this.open('main') },
+        ];
+      }
+      case 'teams': {
+        const it = Object.entries(TEAMS).map(([k, t]) => ({
+          label: `mv ${t.defaultName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, color: t.color,
+          value: () => this.edit && this.edit.key === k ? this.edit.buf + '█' : t.name,
+          desc: 'Enter: neuen Namen tippen, Enter speichert.',
+          act: () => { this.edit = { key: k, buf: '', max: 18, done: v => { if (v.trim()) { t.name = v.trim(); saveTeamNames(); } } }; },
+        }));
+        it.push({ label: 'git reset --hard', desc: 'Alle Teamnamen auf Standard zurücksetzen.', act: () => { for (const t of Object.values(TEAMS)) t.name = t.defaultName; saveTeamNames(); this.msg = 'HEAD is now at "Standardnamen".'; } });
+        it.push({ label: 'cd ..', act: () => this.open('main') });
+        return it;
+      }
+      case 'stats': return [{ label: 'cd ..', act: () => this.open('main') }];
+    }
+    return [];
+  },
+  nextOf(arr, v, d) { return arr[(arr.indexOf(v) + d + arr.length) % arr.length]; },
+  changed() { applySettings(); saveSettings(); },
+  cycleTeam(i, d) {
+    const S = this.setup, keys = Object.keys(TEAMS), used = new Set(S.slots.map(s => s.team));
+    let k = keys.indexOf(S.slots[i].team);
+    for (let n = 0; n < keys.length; n++) { k = (k + d + keys.length) % keys.length; if (!used.has(keys[k])) break; }
+    S.slots[i].team = keys[k];
+  },
+  cycleCtrl(i, d) { const sl = this.setup.slots[i]; sl.ctrl = this.nextOf(CONTROLLERS, sl.ctrl, d); },
+  cycleTheme(d) { const S = this.setup; S.theme = this.nextOf(['random', ...Object.keys(THEMES)], S.theme, d); },
+  cycleAmmo(d) { const S = this.setup; S.ammo = this.nextOf(['standard', 'infinite', 'crates'], S.ammo, d); },
+  addSlot() {
+    const S = this.setup, used = new Set(S.slots.map(s => s.team));
+    const k = Object.keys(TEAMS).find(x => !used.has(x));
+    S.slots.push({ team: k, ctrl: S.mode === 'ai' ? 'senior' : null });
+  },
+
+  geom(i) { return { x: 120, y: 200 + i * 30, w: 1040, h: 26 }; },
+
+  update() {
+    this.t++;
+    const I = INPUT, items = this.items();
+    if (this.edit) {
+      for (const ch of I.typed) {
+        if (this.edit.digits && !/[0-9]/.test(ch)) continue;
+        if (this.edit.buf.length < this.edit.max) { this.edit.buf += ch; AUDIO.blip(1.6); }
+      }
+      if (I.wasPressed('Backspace')) this.edit.buf = this.edit.buf.slice(0, -1);
+      if (I.wasPressed('Enter') || I.wasPressed('NumpadEnter')) { this.edit.done(this.edit.buf); this.edit = null; AUDIO.blip(1.2); }
+      return;
+    }
+    if (I.wasPressed('ArrowUp')) { this.sel = (this.sel - 1 + items.length) % items.length; AUDIO.blip(1.1); }
+    if (I.wasPressed('ArrowDown')) { this.sel = (this.sel + 1) % items.length; AUDIO.blip(1.1); }
+    this.sel = clamp(this.sel, 0, items.length - 1);
+    const cur = items[this.sel];
+    if (I.wasPressed('ArrowLeft') && cur.left) { cur.left(); AUDIO.blip(0.9); }
+    if (I.wasPressed('ArrowRight') && cur.right) { cur.right(); AUDIO.blip(1.2); }
+    if ((I.wasPressed('Enter') || I.wasPressed('NumpadEnter') || I.wasPressed('Space')) && (cur.act || cur.right)) { (cur.act || cur.right)(); AUDIO.blip(1.4); }
+    if (I.wasPressed('Backspace') && this.screen !== 'main') this.open('main');
+    if (this.screen === 'setup' && I.wasPressed('KeyR')) this.setup.seed = (Math.random() * 1e9) | 0;
+    // mouse
+    const m = I.mouse;
+    if (m.inside) items.forEach((it, i) => { const r = this.geom(i); if (m.x >= r.x && m.x < r.x + r.w && m.y >= r.y - 18 && m.y < r.y + 8 && performance.now() - m.moved < 50) this.sel = i; });
+    for (const c of I.clicks) {
+      if (c.button !== 0) continue;
+      items.forEach((it, i) => {
+        const r = this.geom(i);
+        if (c.x >= r.x && c.x < r.x + r.w && c.y >= r.y - 18 && c.y < r.y + 8) { this.sel = i; (it.act || it.right || (() => {}))(); AUDIO.blip(1.4); }
+      });
+    }
+  },
+
+  render(g) {
+    const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H;
+    g.fillStyle = '#05070a'; g.fillRect(0, 0, W, H);
+    // faint scrolling code in the background
+    g.font = `12px ${CONFIG.FONT_MONO}`; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    for (let i = 0; i < 40; i++) {
+      const y = ((i * 22 + this.t * 0.3) % (H + 40)) - 20;
+      g.fillStyle = 'rgba(60,255,140,0.05)'; g.fillText(BG_CODE[i % BG_CODE.length], 40 + (i * 37) % 300, y);
+    }
+    const green = '#7dffa8';
+    UI.text(g, 'blame-game@prod-incident:~$ ./postmortem.sh', 120, 70, { size: 14, color: '#6a7a8a', shadow: false });
+    // logo
+    const logo = ['█▀▄ █   ▄▀▄ █▄ ▄█ █▀▀   ▄▀▀ ▄▀▄ █▄ ▄█ █▀▀', '█▀▄ █   █▀█ █ ▀ █ █▀▀   █ ▄ █▀█ █ ▀ █ █▀▀', '▀▀  ▀▀▀ ▀ ▀ ▀   ▀ ▀▀▀    ▀▀ ▀ ▀ ▀   ▀ ▀▀▀'];
+    logo.forEach((l, i) => UI.text(g, l, 120, 110 + i * 18, { size: 18, color: green, shadow: false }));
+    UI.text(g, `v${VERSION} · Produktion ist down. Niemand weiß, wer schuld ist.`, 560, 146, { size: 13, color: '#8a9aaa', shadow: false });
+
+    const items = this.items();
+    if (this.screen === 'stats') this.renderStats(g);
+    items.forEach((it, i) => {
+      const r = this.geom(i);
+      const on = i === this.sel;
+      if (on) { g.fillStyle = 'rgba(125,255,168,0.10)'; g.fillRect(r.x - 10, r.y - 19, r.w, 26); }
+      const cursor = on ? ((this.t >> 4) & 1 ? '>' : ' ') : ' ';
+      UI.text(g, `${cursor} ${it.label}`, r.x, r.y, { size: 16, color: it.accent ? '#ffd23f' : on ? green : '#b9c4cf', shadow: false, bold: on });
+      if (it.value) {
+        const v = it.value();
+        const arrows = it.left ? `‹ ${v} ›` : v;
+        UI.text(g, arrows, r.x + 420, r.y, { size: 16, color: it.color || (on ? '#fff' : '#9fd8ff'), shadow: false });
+      }
+    });
+    const cur = items[this.sel];
+    const footY = H - 60;
+    g.fillStyle = '#0c1118'; g.fillRect(0, footY - 26, W, 86);
+    if (this.msg) UI.text(g, this.msg, 120, footY, { size: 14, color: '#ffd23f', shadow: false });
+    else if (cur && cur.desc) UI.text(g, '# ' + cur.desc, 120, footY, { size: 14, color: '#8a9aaa', shadow: false });
+    UI.text(g, '↑/↓ wählen · ←/→ ändern · Enter bestätigen · Backspace zurück · Esc: Boss-Taste', 120, footY + 28, { size: 12, color: '#4a5a6a', shadow: false });
+  },
+
+  renderStats(g) {
+    const st = (Storage.load().stats) || { matches: 0, wins: {}, rounds: 0, selfDmg: 0, devnull: 0 };
+    const lines = [
+      `matches gespielt ........ ${st.matches}`,
+      `runden insgesamt ........ ${st.rounds}`,
+      `selbst zugefügte nerven . ${st.selfDmg}`,
+      `ab nach /dev/null ....... ${st.devnull}`,
+      `schnellster sieg ........ ${st.quickest ? st.quickest + ' Runde(n)' : '-'}`,
+      'schuld erfolgreich abgewälzt (siege):',
+    ];
+    lines.forEach((l, i) => UI.text(g, l, 120, 200 + i * 26, { size: 15, color: '#b9c4cf', shadow: false }));
+    Object.entries(TEAMS).forEach(([k, t], i) => UI.text(g, `${t.name.padEnd(14, ' ')} ${'█'.repeat(Math.min(30, st.wins[k] || 0))} ${st.wins[k] || 0}`, 140 + (i % 2) * 520, 200 + 6 * 26 + Math.floor(i / 2) * 22, { size: 14, color: t.color, shadow: false }));
+  },
+};
+// geometry for stats screen items is shifted down
+MENUS.geomBase = MENUS.geom;
+MENUS.geom = function (i) { return this.screen === 'stats' ? { x: 120, y: 200 + (i + 12) * 30, w: 1040, h: 26 } : this.geomBase(i); };
+
+const BG_CODE = [
+  'if (prod.isDown()) blame(otherTeam);', 'const rootCause = await findScapegoat();', '// TODO: fix before release (2019)',
+  'try { deploy(); } catch { /* works on my machine */ }', 'git push --force origin main', 'SELECT * FROM blame WHERE team != me;',
+  'while (meeting.isRunning()) productivity--;', 'rm -rf node_modules && npm install  # attempt 7', 'kubectl delete pod --all  # yolo',
+  'assert(tests.length === 0); // 100% green', 'export const deadline = yesterday;', 'function refactor() { return rewriteInRust(); }',
+];
+
+/* =====================================================================
+   BOSS KEY  (Esc: fake IDE with a running build log, game paused + muted)
+   ===================================================================== */
+const BOSS = {
+  on: false, lines: [], next: 0, t: 0, n: 214,
+  CODE: [
+    'import { Invoice, LineItem } from "./model";', 'import { roundHalfEven } from "../util/money";', '',
+    'export class BillingService {', '  constructor(private readonly repo: InvoiceRepository,', '              private readonly clock: Clock) {}', '',
+    '  async closePeriod(customerId: string): Promise<Invoice> {', '    const items = await this.repo.openItems(customerId);',
+    '    const net = items.reduce((s, i) => s + i.amount, 0);', '    const tax = roundHalfEven(net * TAX_RATE, 2);', '',
+    '    // TODO(QA-1432): handle partial refunds', '    return this.repo.save({', '      customerId,', '      issuedAt: this.clock.now(),',
+    '      net, tax, gross: net + tax,', '      status: "ISSUED",', '    });', '  }', '', '  private validate(item: LineItem): void {',
+    '    if (item.amount < 0) throw new ValidationError("negative amount");', '    if (!item.sku) throw new ValidationError("missing sku");', '  }', '}',
+  ],
+  toggle() {
+    this.on = !this.on;
+    if (this.on) {
+      this.lines = ['$ ./gradlew build --parallel', '> Configuring project :billing-service', '> Task :compileJava UP-TO-DATE'];
+      this.next = 20; this.n = 214; GAME.charging = false; AUDIO.chargeStop(); AUDIO.mute(true);
+    } else AUDIO.mute(false);
+  },
+  update() {
+    this.t++;
+    if (--this.next <= 0) {
+      this.n += 1 + (Math.random() * 9 | 0);
+      const pool = [
+        `[INFO] Compiling module ${this.n}/873 ...`, `> Task :billing-service:test`, `[INFO] Running InvoiceServiceTest (${(Math.random() * 3).toFixed(2)}s)`,
+        `[INFO] Tests run: ${this.n % 97}, Failures: 0, Errors: 0, Skipped: 1`, `[WARN] Deprecated API usage in LegacyAdapter.java`,
+        `> Task :ledger-core:compileKotlin`, `[INFO] Resolving dependencies (${this.n % 41} of 41)`, `[INFO] Generating sources for schema v${(this.n % 9) + 1}`,
+      ];
+      this.lines.push(pick(pool));
+      if (this.lines.length > 9) this.lines.shift();
+      this.next = 15 + Math.random() * 60;
+    }
+  },
+  render(g) {
+    const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H, F = CONFIG.FONT_MONO;
+    g.fillStyle = '#1e1f22'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#2b2d30'; g.fillRect(0, 0, W, 30);
+    g.font = `13px ${F}`; g.textBaseline = 'middle'; g.textAlign = 'left';
+    g.fillStyle = '#bcbec4'; g.fillText('billing-service  ›  src  ›  main  ›  BillingService.ts', 16, 15);
+    // file tree
+    g.fillStyle = '#26282c'; g.fillRect(0, 30, 240, H - 30);
+    const tree = ['▾ billing-service', '  ▾ src', '    ▾ main', '      BillingService.ts', '      InvoiceRepository.ts', '      LegacyAdapter.java', '    ▸ test', '  ▸ build', '  build.gradle', '  README.md'];
+    tree.forEach((l, i) => { g.fillStyle = i === 3 ? '#3b4a6b' : 'transparent'; if (i === 3) g.fillRect(0, 44 + i * 22, 240, 22); g.fillStyle = '#bcbec4'; g.fillText(l, 12, 55 + i * 22); });
+    // editor
+    const ed = { x: 250, y: 40 };
+    this.CODE.forEach((l, i) => {
+      g.fillStyle = '#5a5d63'; g.textAlign = 'right'; g.fillText(String(i + 1), ed.x + 26, ed.y + 10 + i * 19);
+      g.textAlign = 'left';
+      g.fillStyle = /^\s*\/\//.test(l) ? '#7a7e85' : /import|export|class|async|const|return|throw|private|if/.test(l) ? '#cf8e6d' : '#bcbec4';
+      g.fillText(l, ed.x + 44, ed.y + 10 + i * 19);
+    });
+    if ((this.t >> 5) & 1) { g.fillStyle = '#ced0d6'; g.fillRect(ed.x + 44 + 7 * 34, ed.y + 1 + 12 * 19, 2, 17); }
+    // terminal
+    const ty = H - 210;
+    g.fillStyle = '#2b2d30'; g.fillRect(240, ty, W - 240, 24); g.fillStyle = '#1b1c1f'; g.fillRect(240, ty + 24, W - 240, H - ty - 24);
+    g.fillStyle = '#bcbec4'; g.fillText('Terminal   Build   Problems', 256, ty + 12);
+    this.lines.forEach((l, i) => { g.fillStyle = l.includes('WARN') ? '#d6b656' : '#a9b7c6'; g.fillText(l, 256, ty + 42 + i * 18); });
+    g.fillStyle = '#2b2d30'; g.fillRect(0, H - 22, W, 22);
+    g.fillStyle = '#8c8f94'; g.fillText(`Building... ${Math.min(99, Math.round(this.n / 8.73))}%   UTF-8   LF   TypeScript   main`, 12, H - 11);
+    g.textBaseline = 'alphabetic';
+  },
+};
 
 /* =====================================================================
    GAME STATE
@@ -1909,7 +2279,7 @@ const GAME = {
   state: 'turn', timer: 0, fired: false, shotsFired: 0, turnHurt: false, settleTicks: 0,
   round: 1, deadline: false, result: null, lastAttacker: null,
   menuOpen: false, menuCursor: { r: 0, c: 0 }, ctl: null,
-  tick: 0, fps: 60, paused: false,
+  tick: 0, fps: 60, paused: false, matchTicks: 0, events: [],
   announce: null, banners: [],
 
   activeDev() { return this.active; },
@@ -1949,8 +2319,12 @@ const GAME = {
       const h = `#seed=${this.seed}&teams=${match.teams.join(',')}&size=${match.devsPerTeam}` + (aiStr ? `&ai=${aiStr}` : '');
       history.replaceState(null, '', h);
     } catch (e) { /* file:// may refuse */ }
-    if (!this.terrain) this.terrain = new Terrain(CONFIG.WORLD_W, CONFIG.WORLD_H);
+    const tk = match.theme && THEMES[match.theme] ? match.theme : pick(Object.keys(THEMES), mulberry32(this.seed ^ 0x7E3));
+    this.themeKey = tk; this.theme = THEMES[tk];
+    const ww = match.worldW || CONFIG.WORLD_W, wh = match.worldH || CONFIG.WORLD_H;
+    if (!this.terrain || this.terrain.w !== ww || this.terrain.h !== wh) this.terrain = new Terrain(ww, wh);
     this.terrain.generate(this.seed, this.theme);
+    this.events = []; this.matchTicks = 0; this.statsRecorded = false;
     this.terrain.devnullY = this.terrain.h - CONFIG.DEVNULL_OFFSET;
     this.projectiles = []; this.particles = []; this.floaters = []; this.banners = [];
     this.props = []; this.effects = []; this.fires = []; this.timers = [];
@@ -2120,7 +2494,15 @@ const GAME = {
       if (d.stats.dmg > 0 && (!mvp || d.stats.dmg > mvp.stats.dmg)) mvp = d;
       if (d.stats.self > 0 && (!selfie || d.stats.self > selfie.stats.self)) selfie = d;
     }
-    this.result = { winner, losers: this.teams.filter(t => t !== winner), mvp, selfie, quote: pick(QUIPS.win) };
+    let best = null;
+    for (const d of (winner ? winner.devs : this.devs)) { const sc = d.stats.dmg + d.stats.kills * 50 - d.stats.self; if (!best || sc > best.sc) best = { d, sc }; }
+    const shots = this.devs.reduce((a, d) => a + d.stats.shots, 0);
+    const devnullTeams = {};
+    for (const e of this.events) if (e.cause === 'devnull') devnullTeams[e.team] = (devnullTeams[e.team] || 0) + 1;
+    const dn = Object.entries(devnullTeams).sort((a, b) => b[1] - a[1])[0];
+    this.result = { winner, losers: this.teams.filter(t => t !== winner), mvp, selfie, quote: pick(QUIPS.win),
+      best: best && best.d, shots, devnull: dn ? { team: TEAMS[dn[0]].name, n: dn[1] } : null, actions: [...QUIPS.actions].sort(() => Math.random() - 0.5).slice(0, 3) };
+    if (!this.statsRecorded) { this.statsRecorded = true; recordMatchStats(this.result); }
     this.state = 'over'; this.active = winner ? winner.devs.find(d => !d.dead) : null;
     this.charging = false; AUDIO.chargeStop(); this.menuOpen = false;
     if (winner) for (const d of winner.devs) if (!d.dead) d.say(pick(['Nicht meine Schuld!', 'Ich schreib das Postmortem.', 'Ship it!']), 400);
@@ -2136,7 +2518,9 @@ const GAME = {
     if (this.lastAttacker && this.lastAttacker !== d) this.lastAttacker.stats.kills++;
     d.grave = cause === 'devnull' ? null : { x: Math.round(d.x), y: Math.round(d.y), vy: 0 };
     const list = QUIPS[cause] || QUIPS.death;
-    this.banner(pick(list).replace('{n}', d.name));
+    const msg = pick(list).replace('{n}', d.name);
+    this.banner(msg);
+    this.events.push({ round: this.round, text: msg, cause, team: d.teamKey });
     if (cause === 'devnull') this.devnullSplash(d.x); else if (cause !== 'refactor') this.explodeFx(d.x, d.y - 8, 14, true);
     if (d === this.active) this.turnHurt = true;
     this.refreshTeams();
@@ -2280,11 +2664,12 @@ const GAME = {
 
   update() {
     if (INPUT.wasPressed('KeyP') && this.state !== 'over') { this.paused = !this.paused; if (this.paused) { this.charging = false; AUDIO.chargeStop(); } }
-    if (INPUT.wasPressed('KeyH')) UI.showHelp = !UI.showHelp;
-    if (this.paused) return;
-    this.tick++;
-    if (INPUT.wasPressed('KeyR')) { this.newMatch((Math.random() * 1e9) | 0); return; }
+    if (INPUT.wasPressed('KeyH')) { UI.showHelp = !UI.showHelp; SETTINGS.showHelp = UI.showHelp; saveSettings(); }
+    if (this.paused) { if (INPUT.wasPressed('KeyQ')) { this.paused = false; MENUS.toMain(); } return; }
+    this.tick++; if (this.state !== 'over') this.matchTicks++;
+    if (INPUT.wasPressed('KeyR') && (this.state === 'over' || INPUT.isDown('ShiftLeft') || INPUT.isDown('ShiftRight'))) { this.newMatch((Math.random() * 1e9) | 0); return; }
     if (this.state === 'over' && (INPUT.wasPressed('Enter') || INPUT.wasPressed('NumpadEnter'))) { this.newMatch(this.seed); return; }
+    if (this.state === 'over' && (INPUT.wasPressed('KeyM') || INPUT.wasPressed('KeyQ'))) { MENUS.toMain(); return; }
     if (INPUT.wasPressed('KeyC')) CAMERA.follow();
 
     const t = this.terrain, d = this.active, tm = this.activeTeam();
@@ -2525,15 +2910,22 @@ fitCanvas();
 
 const STEP = 1000 / CONFIG.TICK_HZ;
 let lastTime = performance.now(), acc = 0, fpsAcc = 0, fpsFrames = 0;
+function appUpdate() {
+  if (INPUT.wasPressed('Escape')) BOSS.toggle();
+  if (BOSS.on) { BOSS.update(); return; }
+  if (APP.screen === 'menu') MENUS.update(); else GAME.update();
+}
 function frame(now) {
   const dt = Math.min(250, now - lastTime); lastTime = now;
   acc += dt;
   let steps = 0;
-  while (acc >= STEP && steps < 5) { GAME.update(); INPUT.endTick(); acc -= STEP; steps++; }
+  while (acc >= STEP && steps < 5) { appUpdate(); INPUT.endTick(); acc -= STEP; steps++; }
   if (steps === 5) acc = 0;   // spiral-of-death guard
   fpsAcc += dt; fpsFrames++;
   if (fpsAcc >= 500) { GAME.fps = fpsFrames * 1000 / fpsAcc; fpsAcc = 0; fpsFrames = 0; }
-  render();
+  if (BOSS.on) BOSS.render(ctx);
+  else if (APP.screen === 'menu') MENUS.render(ctx);
+  else render();
   requestAnimationFrame(frame);
 }
 
@@ -2548,9 +2940,13 @@ function frame(now) {
   if (size >= 1 && size <= 5) match.devsPerTeam = size;
   match.ai = {};
   for (const part of (params.get('ai') || '').split(',')) { const [k, lv] = part.split(':'); if (TEAMS[k] && AI_LEVELS[lv || 'senior']) match.ai[k] = lv || 'senior'; }
-  GAME.newMatch(seed, match);
+  loadPersistent();
+  match.turnTime = SETTINGS.turnTime; match.deadlineRound = SETTINGS.deadlineRound; match.ammo = SETTINGS.ammo;
+  if (!size) match.devsPerTeam = SETTINGS.devsPerTeam;
+  // "#play" in the URL hash skips the menu (handy for testing); otherwise start in the terminal menu
+  if (params.has('play')) MENUS.launch(match, seed); else APP.screen = 'menu';
   canvas.focus();
-  window.BlameGame = { GAME, CONFIG, WEAPONS, TEAMS, THEMES, QUIPS, CAMERA, INPUT, AI, AI_LEVELS, Projectile, Mine, Barrel, Crate };  // debug handle
+  window.BlameGame = { APP, MENUS, BOSS, SETTINGS, GAME, CONFIG, WEAPONS, TEAMS, THEMES, QUIPS, CAMERA, INPUT, AI, AI_LEVELS, Projectile, Mine, Barrel, Crate };  // debug handle
   requestAnimationFrame(frame);
 })();
 </script>
