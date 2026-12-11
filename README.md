@@ -1,31 +1,157 @@
 # Blame Game
 
-Produktion ist down. Niemand weiß, wer schuld ist. Das Postmortem-Meeting eskaliert, und das letzte überlebende Team darf den Bericht schreiben.
+> **Produktion ist down. Niemand weiß, wer schuld ist.**
+> Das Postmortem-Meeting eskaliert, und die Teams tragen den Konflikt mit Gewalt im ganzen Firmengebäude aus.
+> Das letzte überlebende Team darf den Postmortem-Bericht schreiben und die Schuld offiziell den anderen zuschieben.
 
-Rundenbasiertes Artillerie-Spiel mit IT-Humor, komplett in **einer HTML-Datei**: offline, ohne Installation, ohne Abhängigkeiten.
+Blame Game ist ein rundenbasiertes Artillerie-Spiel mit trockenem Entwickler-Humor: Git, Jira, Deployments, Meetings, Legacy-Code und KI-Hype.
+Das ganze Spiel steckt in **einer einzigen HTML-Datei**. Es läuft offline, ohne Installation und ohne externe Abhängigkeiten.
+Grafik, Sound und Musik werden komplett per Code erzeugt.
+
+![Hauptmenü](docs/screenshots/01-hauptmenue.png)
 
 ## Spielen
-- Online: https://damaurer.github.io/Blame-Game/ (GitHub Pages)
-- Offline: `blame-game.html` herunterladen und per Doppelklick im Browser öffnen (Chrome, Edge, Firefox).
 
-## Modi
-- `start --quick`: 3 gegen 3 gegen die KI, kleine Map, passt in einen Build
-- `start --vs-ai`: du gegen 1–3 KI-Teams (Praktikant, Senior, Staff Engineer)
-- `start --hotseat`: 2–4 Spieler an einem Rechner
+- **Online:** https://damaurer.github.io/Blame-Game/ (GitHub Pages)
+- **Offline:** `blame-game.html` herunterladen und per Doppelklick im Browser öffnen (aktuelles Chrome, Edge oder Firefox).
+
+## Spielmodi
+
+| Befehl im Menü | Modus |
+|---|---|
+| `start --quick` | **Schnelles Match:** 3 gegen 3 gegen die KI, kleine Map, 30-Sekunden-Züge. Dauert etwa 5–8 Minuten und passt in einen Build. |
+| `start --vs-ai` | **Gegen KI:** du gegen 1 bis 3 KI-Teams. |
+| `start --hotseat` | **Hotseat:** 2 bis 4 Spieler an einem Rechner. |
+| `teams --rename` | Teams umbenennen. Die Namen werden gespeichert. |
+| `config` | Lautstärke, Musik, Screenshake, Partikel, Zugzeit, Teamgröße, Runden bis zur Deadline, Munition |
+| `stats` | Wer hat wie oft die Schuld erfolgreich abgewälzt? |
+
+Im Match-Setup stellst du für jedes Team ein, ob ein Mensch oder die KI spielt. Dazu kommen Teamgröße (3–5), Map-Thema, Seed (eintippbar) und Munitionsmodus (Standard, ∞ für alle oder nur aus Kisten).
+
+![Match-Setup](docs/screenshots/02-match-setup.png)
+
+## Regeln
+
+- **Nerven** statt Lebenspunkte. Jeder Dev startet mit 100.
+- **Daily Standup:** Jeder Zug dauert 45 Sekunden (einstellbar). Nach dem Schuss bleiben 3 Sekunden Rückzug.
+- Wer im eigenen Zug Schaden nimmt, beendet ihn sofort.
+- **/dev/null** liegt unten im Level. Wer hineinfällt, ist sofort raus.
+- **Klimaanlage:** Der Wind wechselt jeden Zug und wirkt auf Raketen, Bomben, Feuer und Rauch.
+- **Deadline:** Nach X Runden fallen alle Nerven auf 1, und /dev/null steigt jede Runde schneller.
+- **Jira-Tickets** fallen am Fallschirm vom Himmel: Waffenkiste, Kaffeepause (+25 Nerven) und Utility-Kiste.
+- **Legacy-Code** (Minen) liegt im Terrain und hat einen kurzen Zünder. Manchmal ist er deprecated und tut gar nichts.
+- **Server-Racks** explodieren bei Schaden und fangen Feuer.
+- Das Terrain ist komplett zerstörbar und pixelgenau.
+
+![Zielen und Aufladen](docs/screenshots/03-zielen-aufladen.png)
+![Git Push im Flug](docs/screenshots/04-git-push-flug.png)
+![Explosion mit Krater](docs/screenshots/05-explosion-krater.png)
 
 ## Steuerung
+
 | Taste | Aktion |
 |---|---|
-| ←/→ | laufen |
-| Enter / Backspace | Sprung / Rückwärtssalto |
-| ↑/↓ | zielen |
-| Leertaste | feuern (halten = Kraft aufladen) |
-| Tab / Rechtsklick | Waffenmenü |
-| 1–5 | Zündzeit |
-| Maus | Kamera ziehen, Ziel wählen |
-| P | Pause (Q = Hauptmenü) |
-| Esc | Boss-Taste |
+| ← / → | laufen |
+| Enter | Sprung |
+| Backspace | Rückwärtssalto |
+| ↑ / ↓ | zielen (Workaround: Träger drehen, LAN-Kabel: Länge, Kaffee-Boost: Schub) |
+| Leertaste | feuern. Halten lädt die Kraft auf, loslassen feuert. |
+| 1–5 | Zündzeit für Granaten |
+| Tab oder Rechtsklick | Waffenmenü |
+| Maus | Kamera ziehen, Mausrand scrollt, Klick wählt das Ziel |
+| C | Kamera zurück zum aktiven Dev |
+| P | Pause (Q = zurück ins Hauptmenü) |
+| H | Hilfe-Box ein/aus |
+| Shift+R | neue Map |
+| **Esc** | **Boss-Taste:** zeigt sofort eine unauffällige IDE mit laufendem Build-Log. Erneut Esc kehrt zurück. |
 
-URL-Optionen zum Testen: `blame-game.html#seed=123&teams=backend,qa&size=4&ai=qa:staff&play`
+![Boss-Taste](docs/screenshots/13-boss-taste.png)
+
+## Waffen & Werkzeuge (IT-Edition)
+
+![Waffenmenü](docs/screenshots/06-waffenmenue.png)
+
+| Name | Vorbild | Verhalten |
+|---|---|---|
+| Git Push | Bazooka | Rakete, vom Wind beeinflusst, Aufladung per Leertaste |
+| Merge-Granate | Granate | Zünder 1–5 s, springt ab |
+| Fork Bomb | Clusterbombe | Zerplatzt in 5 Mini-Prozesse |
+| rm -rf / | Heilige Handgranate | Riesige Explosion, ein Chor singt „sudo“ |
+| Flamewar | Napalm | Brandflasche: Feuer brennt mehrere Sekunden und verteilt sich |
+| Hotfix | Schrotflinte | 2 Schüsse pro Zug, trifft sofort |
+| Force Push | Baseballschläger | Starker Rückstoß, kein Explosionsschaden |
+| Refactoring | Kamikaze | Der eigene Dev opfert sich in Zielrichtung |
+| Rubber Duck | Schaf | Läuft selbstständig los, explodiert per Klick oder Leertaste |
+| Breaking Change | Dynamit | Wird abgelegt, große Explosion nach 5 s |
+| Management-Entscheidung | Luftangriff | Ziel per Mausklick, 5 Bomben von oben |
+| Legacy-Monolith | Betonesel | Ziel per Mausklick, fällt mehrfach durchs Terrain |
+| Reorg | Erdbeben | Alle rutschen, das Terrain wackelt |
+| Legacy-Code | Mine | Wird platziert und nach 2 s scharf geschaltet |
+| Deep Dive | Bohrer | Gräbt senkrecht nach unten |
+| Grep | Lötlampe | Gräbt waagerecht einen Tunnel |
+| Workaround | Stahlträger | Brücke per Klick platzieren, mit ↑/↓ drehen |
+| LAN-Kabel | Ninja-Seil | Schwingen und abseilen, verbraucht den Zug nicht |
+| Kaffee-Boost | Jetpack | Begrenzter Treibstoff, verbraucht den Zug nicht |
+| Homeoffice | Teleport | Zielpunkt per Klick |
+| Bin im Meeting | Zug aussetzen | – |
+| Kündigung | Aufgeben | Weiße Fahne: „Neue Herausforderung gesucht“ |
+
+![Feuer und rm -rf](docs/screenshots/11-feuer-und-rm-rf.png)
+
+## Teams
+
+| Team | Erkennungszeichen | Typische Namen |
+|---|---|---|
+| **Backend** | Hoodie, Augenringe | Kevin (Senior), Der Monolith-Flüsterer, Null-Pointer-Nina |
+| **Frontend** | Kopfhörer, bunte Sneaker | CSS-Chris, Pixel-Paula, Flexbox-Finn |
+| **DevOps** | Pager am Gürtel | YAML-Yannick, On-Call-Olga, Pipeline-Pete |
+| **QA** | Lupe | Edge-Case-Emma, Regression-Rolf, Flaky-Fritz |
+| **Management** | Krawatte | Synergie-Sven, KPI-Karin, Roadmap-Rüdiger |
+| **KI-Agenten** | Roboter-Look, halluzinieren gelegentlich | Agent-7b, Prompt-Paul, Token-Tina |
+
+Jedes Team hat eigene Sprüche und eine eigene Stimme für die Sprechblasen-Blips.
+Treffer quittieren die Devs mit „Works on my machine!“, „Ist ein Feature!“ oder „Wer hat das reviewed?!“.
+
+### KI-Gegner
+
+Die KI simuliert ihre Schüsse ballistisch: Sie probiert viele Winkel, Kräfte und Zünder durch und bewertet jeden Einschlag nach Schaden, Kills und Eigenschaden.
+
+- **Praktikant:** ungenau und ignoriert den Wind.
+- **Senior:** trifft gut und nutzt mehr Waffen.
+- **Staff Engineer:** gefährlich. Sucht fein, nutzt Wind und Gelände und geht auch mal in Position.
+
+## Maps
+
+Die Maps werden prozedural aus einem Seed erzeugt. Der Seed wird angezeigt und lässt sich eingeben. Es gibt fünf Themen mit eigener Palette, Terrain-Textur, Parallax-Hintergrund und Deko:
+
+| | |
+|---|---|
+| **Großraumbüro:** Schreibtische, Drehstühle, Topfpflanzen, Nacht-Skyline ![Großraumbüro](docs/screenshots/03-zielen-aufladen.png) | **Serverraum:** Racks, Kabelsalat, blinkende LEDs ![Serverraum](docs/screenshots/07-map-serverroom.png) |
+| **Kantine:** Kaffeemaschinen, Tabletts, Mikrowellen-Schlange ![Kantine](docs/screenshots/08-map-canteen.png) | **Legacy-Codebase:** Terrain aus verschachteltem Spaghetti-Code ![Legacy-Codebase](docs/screenshots/09-map-legacy.png) |
+| **Rechenzentrum im Wald:** mit Grüßen von der Deprecated Farm ![Rechenzentrum im Wald](docs/screenshots/10-map-forest.png) | |
+
+## Postmortem-Bericht
+
+Am Ende schreibt das Siegerteam den Bericht. Er enthält die Root Cause (das Verliererteam), eine Timeline, den MVP, den Meister im Schaden, den peinlichsten Selbstabschuss und Action Items, die garantiert nie umgesetzt werden.
+
+![Postmortem](docs/screenshots/12-postmortem.png)
+
+## Easter Eggs
+
+Blame Game spielt im selben Universum wie **Deprecated Farm** und **Bunker-Devs**. Augen offen halten nach Kaffeesäcken, einem gewissen Hofschild und einem Bunker-Eingang.
+Im Hauptmenü lohnt es sich außerdem, ein paar Wörter zu tippen, zum Beispiel `sudo`.
+
+## Technik
+
+- Eine HTML-Datei mit HTML, CSS und Vanilla JavaScript (ES2022). Keine Frameworks, CDNs, Fonts, Bilder oder Sounddateien.
+- Canvas 2D mit interner Auflösung 1280×720, skaliert aufs Fenster, im Pixel-Art-Look.
+- Das zerstörbare Terrain ist eine Pixelmaske mit synchronem Offscreen-Canvas.
+- Fester 60-Hz-Physik-Timestep, Rendering per `requestAnimationFrame`.
+- Soundeffekte, Chor und Chiptune-Soundtrack laufen über die Web Audio API.
+- Einstellungen, Teamnamen und Statistiken werden in `localStorage` gespeichert, immer in `try/catch`.
+- Der Code ist in kommentierte Abschnitte gegliedert: CONFIG → UTILS → AUDIO → INPUT → TERRAIN → PHYSICS → ENTITIES → WEAPONS → AI → CAMERA → UI → MENUS → GAME STATE → MAIN LOOP.
+- Waffen, Teams, Sprüche und Map-Themen liegen als Datenobjekte vor und lassen sich leicht erweitern.
+
+URL-Optionen zum Testen: `blame-game.html#seed=123&teams=backend,qa&size=4&ai=qa:staff&play` (`play` überspringt das Menü).
 
 Version und Changelog stehen als Kommentar oben in der Datei.
