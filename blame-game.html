@@ -3,9 +3,17 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 0.5.0 (Meilenstein M5)
+  VERSION: 1.0.0 (Meilenstein M6)
 
   CHANGELOG
+  1.0.0 – M6 Maps & Feinschliff:
+    - 5 Map-Themen mit eigener Palette, Terrain-Textur, Parallax-Hintergrund, Deko und Geländeform:
+      Großraumbüro, Serverraum, Kantine, Legacy-Codebase (Terrain aus Spaghetti-Code), Rechenzentrum im Wald
+    - Easter Eggs: Deprecated-Farm-Schild + Kaffeesäcke (Wald), Bunker-Devs-Eingang (Serverraum),
+      Kantinen-Tafel mit Deprecated-Farm-Kaffee, "sudo" und "git blame" im Hauptmenü tippen
+    - Map-Thema im Setup wählbar (oder zufällig per Seed), Thema im HUD
+    - Balancing: Praktikant etwas treffsicherer, Kaffeepause in der Deadline gedeckelt,
+      /dev/null steigt in der Deadline jede Runde schneller (Matches enden zuverlässig)
   0.5.0 – M5 Menüs & Präsentation:
     - Hauptmenü im Terminal-Look: start --quick / --vs-ai / --hotseat, teams --rename, config, stats, exit
     - Match-Setup: 2–4 Teams, Mensch oder KI (3 Stufen) pro Team, Teamgröße, Seed eintippen, Munition
@@ -81,7 +89,7 @@
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '0.5.0';
+const VERSION = '1.0.0';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -225,15 +233,134 @@ const QUIPS = {
 
 const THEMES = {
   office: {
-    name: 'Großraumbüro',
+    name: 'Großraumbüro', pattern: 'brick',
+    gen: { base: 0.26, amp: 0.44, cave: 0.64, islands: 3 },
     wallTop: '#141a2a', wallBottom: '#262c40',
     windowFrame: '#0c0f18', windowGlass: '#1b2540', cityLights: ['#f2d36b', '#8fc7ff', '#ffffff'],
     pillar: '#1e2436', lamp: '#fff4c4',
-    edge: '#9fb3c8', carpet: '#4b5d78', carpetAlt: '#425270',
-    brick: '#6d6a72', brickAlt: '#615e66', mortar: '#3c3a42', deep: '#4a4750',
-    burnt: 0.5,
+    edge: '#9fb3c8', top: '#4b5d78', topAlt: '#425270',
+    body: '#6d6a72', bodyAlt: '#615e66', mortar: '#3c3a42',
+    burnt: 0.5, deco: ['desk', 'desk', 'plant', 'chair', 'sack', 'sack'],
+  },
+  serverroom: {
+    name: 'Serverraum', pattern: 'rack',
+    gen: { base: 0.32, amp: 0.32, cave: 0.66, islands: 5 },
+    wallTop: '#05080d', wallBottom: '#0d141d',
+    edge: '#7fd6ff', top: '#3a4250', topAlt: '#2c333f',
+    body: '#2a303b', bodyAlt: '#232833', mortar: '#12161d',
+    burnt: 0.45, deco: ['rackbox', 'rackbox', 'cables', 'bunker', 'sack'],
+  },
+  canteen: {
+    name: 'Kantine', pattern: 'tiles',
+    gen: { base: 0.3, amp: 0.38, cave: 0.68, islands: 4 },
+    wallTop: '#3a4a5a', wallBottom: '#7a8a96',
+    edge: '#f2d36b', top: '#c9a24a', topAlt: '#b8913c',
+    body: '#e6e8ea', bodyAlt: '#cfe0ee', mortar: '#9aa4ad',
+    burnt: 0.55, deco: ['coffeemachine', 'coffeemachine', 'microwave', 'trays', 'sack'],
+  },
+  legacy: {
+    name: 'Legacy-Codebase', pattern: 'code',
+    gen: { base: 0.24, amp: 0.46, cave: 0.58, islands: 4 },
+    wallTop: '#020304', wallBottom: '#06100a',
+    edge: '#33ff77', top: '#123020', topAlt: '#0f281a',
+    body: '#15181e', bodyAlt: '#15181e', mortar: '#0b0d10',
+    burnt: 0.4, deco: ['goto', 'goto', 'semicolon', 'sack'],
+  },
+  forest: {
+    name: 'Rechenzentrum im Wald', pattern: 'soil',
+    gen: { base: 0.3, amp: 0.4, cave: 0.65, islands: 3 },
+    wallTop: '#5d8fc4', wallBottom: '#f0c48a',
+    edge: '#7ccf4a', top: '#3f8a2e', topAlt: '#367a27',
+    body: '#6b4a2e', bodyAlt: '#5f4128', mortar: '#4a3320',
+    burnt: 0.5, deco: ['pine', 'pine', 'pine', 'farmsign', 'sack', 'sack', 'sack', 'container'],
   },
 };
+
+// ---- decoration stamps (destructible terrain pieces): [w, h, draw(g)] ----
+const DECO = {
+  sack: [18, 22, g => {   // Deprecated Farm coffee sack
+    g.fillStyle = '#8a6a3e'; g.fillRect(1, 3, 16, 19); g.fillRect(3, 1, 12, 3);
+    g.fillStyle = '#6e5230'; g.fillRect(1, 20, 16, 2); g.fillRect(8, 0, 2, 3);
+    g.fillStyle = '#e8dcc0'; g.fillRect(4, 8, 10, 8);
+    g.fillStyle = '#3b2a17'; g.fillRect(6, 10, 2, 4); g.fillRect(10, 10, 2, 4); g.fillRect(8, 9, 2, 1);
+  }],
+  desk: [44, 30, g => {
+    g.fillStyle = '#7b5a3a'; g.fillRect(0, 14, 44, 4);
+    g.fillStyle = '#5c4229'; g.fillRect(2, 18, 3, 12); g.fillRect(39, 18, 3, 12);
+    g.fillStyle = '#20242e'; g.fillRect(14, 0, 18, 12); g.fillRect(21, 12, 4, 2);
+    g.fillStyle = '#2bd46a'; g.fillRect(16, 2, 8, 1); g.fillRect(16, 4, 12, 1); g.fillRect(18, 6, 9, 1); g.fillRect(16, 8, 5, 1);
+  }],
+  plant: [16, 30, g => {
+    g.fillStyle = '#b0603a'; g.fillRect(3, 20, 10, 10); g.fillStyle = '#8a4a2a'; g.fillRect(3, 20, 10, 2);
+    g.fillStyle = '#3f9e4a'; g.fillRect(7, 4, 2, 16); g.fillRect(2, 8, 5, 3); g.fillRect(9, 6, 5, 3); g.fillRect(1, 14, 6, 3); g.fillRect(9, 12, 6, 3);
+  }],
+  chair: [16, 24, g => {
+    g.fillStyle = '#2b2f3a'; g.fillRect(2, 0, 12, 12); g.fillRect(1, 12, 14, 3); g.fillRect(7, 15, 2, 6); g.fillRect(2, 21, 12, 2);
+    g.fillStyle = '#111'; g.fillRect(2, 22, 2, 2); g.fillRect(12, 22, 2, 2);
+  }],
+  rackbox: [20, 40, g => {
+    g.fillStyle = '#0c0d10'; g.fillRect(0, 0, 20, 40); g.fillStyle = '#2a2e38'; g.fillRect(1, 1, 18, 38);
+    for (let i = 0; i < 9; i++) { g.fillStyle = '#1b1e25'; g.fillRect(2, 3 + i * 4, 16, 3); g.fillStyle = i % 3 ? '#3bff6a' : '#ffb03b'; g.fillRect(14, 4 + i * 4, 2, 1); }
+  }],
+  cables: [36, 14, g => {
+    g.fillStyle = '#3b7bd9'; g.fillRect(0, 10, 36, 3); g.fillStyle = '#ffd23f'; g.fillRect(4, 6, 28, 3); g.fillStyle = '#d94a4a'; g.fillRect(8, 2, 22, 3);
+    g.fillStyle = '#cfd8e3'; g.fillRect(32, 5, 4, 5);
+  }],
+  bunker: [46, 34, g => {   // Bunker-Devs easter egg
+    g.fillStyle = '#5a5e62'; g.fillRect(0, 6, 46, 28); g.fillStyle = '#6e7276'; g.fillRect(0, 6, 46, 3);
+    g.fillStyle = '#2a2d30'; g.fillRect(14, 14, 18, 20); g.fillStyle = '#8a6a1a'; g.fillRect(16, 16, 14, 2);
+    g.fillStyle = '#ffd23f'; g.fillRect(4, 0, 38, 6); g.fillStyle = '#111';
+    for (let i = 0; i < 38; i += 6) g.fillRect(4 + i, 0, 3, 6);
+    g.fillStyle = '#c4161c'; g.fillRect(36, 18, 3, 3);
+  }],
+  coffeemachine: [20, 30, g => {
+    g.fillStyle = '#2a2a33'; g.fillRect(0, 0, 20, 30); g.fillStyle = '#9aa6b2'; g.fillRect(2, 2, 16, 6);
+    g.fillStyle = '#111'; g.fillRect(6, 12, 8, 8); g.fillStyle = '#fff'; g.fillRect(8, 22, 4, 5); g.fillStyle = '#6b4a2a'; g.fillRect(8, 22, 4, 2);
+    g.fillStyle = '#3bff6a'; g.fillRect(15, 4, 2, 2);
+  }],
+  microwave: [26, 16, g => {
+    g.fillStyle = '#d0d4d8'; g.fillRect(0, 0, 26, 16); g.fillStyle = '#2a2e38'; g.fillRect(2, 2, 16, 12);
+    g.fillStyle = '#3bff6a'; g.fillRect(20, 3, 4, 2); g.fillStyle = '#777'; g.fillRect(20, 7, 4, 1); g.fillRect(20, 10, 4, 1);
+  }],
+  trays: [24, 12, g => { for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? '#c4161c' : '#a8121f'; g.fillRect(0, i * 3, 24, 2); } g.fillStyle = '#444'; g.fillRect(2, 12 - 1, 20, 1); }],
+  goto: [40, 18, g => { g.fillStyle = '#123020'; g.fillRect(0, 0, 40, 18); g.fillStyle = '#33ff77'; g.font = 'bold 12px monospace'; g.textBaseline = 'top'; g.fillText('GOTO', 3, 3); }],
+  semicolon: [14, 26, g => { g.fillStyle = '#ffb03b'; g.fillRect(4, 2, 6, 6); g.fillRect(4, 13, 6, 6); g.fillRect(6, 19, 4, 5); }],
+  pine: [22, 46, g => {
+    g.fillStyle = '#5a3a1e'; g.fillRect(9, 36, 4, 10);
+    g.fillStyle = '#2e6b2a'; for (let i = 0; i < 4; i++) g.fillRect(11 - (4 + i * 3), 4 + i * 8, (4 + i * 3) * 2, 9);
+    g.fillStyle = '#3f8a2e'; g.fillRect(9, 0, 4, 6);
+  }],
+  farmsign: [56, 34, g => {   // Deprecated Farm easter egg
+    g.fillStyle = '#6b4a2a'; g.fillRect(6, 16, 4, 18); g.fillRect(46, 16, 4, 18);
+    g.fillStyle = '#c49a5e'; g.fillRect(0, 0, 56, 18); g.fillStyle = '#8a6a3e'; g.fillRect(0, 16, 56, 2);
+    g.fillStyle = '#3b2a17'; g.font = 'bold 7px monospace'; g.textBaseline = 'top'; g.fillText('DEPRECATED', 4, 2); g.fillText('FARM  est.', 6, 9);
+  }],
+  container: [60, 28, g => {
+    g.fillStyle = '#3a5a7a'; g.fillRect(0, 0, 60, 28); g.fillStyle = '#2a4a6a';
+    for (let i = 2; i < 60; i += 5) g.fillRect(i, 2, 2, 24);
+    g.fillStyle = '#3bff6a'; g.fillRect(50, 4, 2, 2); g.fillStyle = '#111'; g.fillRect(4, 10, 14, 18);
+  }],
+};
+
+// text texture for the Legacy-Codebase terrain (spaghetti code)
+let CODE_TEX = null;
+function codeTexture() {
+  if (CODE_TEX) return CODE_TEX;
+  const w = 640, h = 320, c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = '#15181e'; g.fillRect(0, 0, w, h);
+  g.font = '10px monospace'; g.textBaseline = 'top';
+  const src = ['IF X > 0 GOTO 4711', 'PERFORM CALC-TAX THRU END-CALC.', '} } } } else { if (!ok) { return; } }', 'MOVE ZERO TO WS-TOTAL.',
+    'goto retry; // nicht anfassen!', 'catch (e) { /* ignore */ }', 'var tmp2 = tmp1 + tmp;', '// Autor unbekannt, 1998', 'ON ERROR RESUME NEXT',
+    'static int legacyFlag = 3; // ???', 'callback(function(){ callback(function(){', 'COMPUTE WS-X = WS-Y * 1.19.', '#define TRUE FALSE // Freitag'];
+  const cols = ['#4f8a5f', '#8a7a3f', '#5f6f8a', '#7a5f8a', '#4a7a7a'];
+  for (let y = 0, i = 0; y < h; y += 11, i++) {
+    let x = -((i * 37) % 120);
+    while (x < w) { const s = src[(i * 7 + (x | 0)) % src.length]; g.fillStyle = cols[(i + (x | 0)) % cols.length]; g.fillText(s, x + (i % 4) * 8, y); x += g.measureText(s).width + 18; }
+  }
+  CODE_TEX = { w, h, px: new Uint32Array(g.getImageData(0, 0, w, h).data.buffer) };
+  return CODE_TEX;
+}
 
 /* =====================================================================
    AUDIO  (tiny Web Audio synth; full sound design in M5)
@@ -426,7 +553,7 @@ class Terrain {
     const surf = new Float32Array(w);
     for (let x = 0; x < w; x++) {
       const n = fbm1(x / 420, s, 3) * 0.6 + fbm1(x / 130, s + 5, 3) * 0.3 + fbm1(x / 40, s + 9, 2) * 0.1;
-      let y = h * 0.26 + n * h * 0.44;
+      let y = h * theme.gen.base + n * h * theme.gen.amp;
       const t = x / w, edge = smoothstep(0, 0.07, t) * smoothstep(0, 0.07, 1 - t);
       surf[x] = lerp(h + 40, y, edge);
     }
@@ -438,14 +565,14 @@ class Terrain {
         let isSolid = true;
         if (depth > 30) {
           const c = fbm2(x / 110, y / 70, s + 101, 3);
-          const thr = 0.64 + 0.15 * (1 - smoothstep(30, 120, depth));
+          const thr = theme.gen.cave + 0.15 * (1 - smoothstep(30, 120, depth));
           if (c > thr) isSolid = false;
         }
         if (isSolid) mask[y * w + x] = 1;
       }
     }
     // 3) floating platforms ("Schreibtisch-Inseln")
-    const count = 3 + Math.floor(rnd() * 3);
+    const count = theme.gen.islands + Math.floor(rnd() * 3);
     for (let i = 0; i < count; i++) {
       const cx = w * (0.15 + rnd() * 0.7) | 0;
       const rx = 50 + rnd() * 90, ry = 14 + rnd() * 18;
@@ -467,9 +594,11 @@ class Terrain {
   }
 
   paintAll(theme) {
-    const { w, h, mask, px } = this;
+    const { w, h, mask, px } = this, P = theme.pattern;
     const C = {};
-    for (const k of ['edge', 'carpet', 'carpetAlt', 'brick', 'brickAlt', 'mortar', 'deep']) C[k] = hexToRgb(theme[k]);
+    for (const k of ['edge', 'top', 'topAlt', 'body', 'bodyAlt', 'mortar']) C[k] = hexToRgb(theme[k]);
+    const tex = P === 'code' ? codeTexture() : null;
+    const LED_G = [59, 255, 106], LED_R = [255, 75, 75], STONE = [118, 116, 110], ROOT = [92, 62, 36];
     px.fill(0);
     for (let x = 0; x < w; x++) {
       let depth = 0;
@@ -477,18 +606,33 @@ class Terrain {
         const i = y * w + x;
         if (!mask[i]) { depth = 0; continue; }
         depth++;
-        let c;
-        const n = hash2(x >> 1, y >> 1, 77);
+        let c, f = 0.94 + hash2(x >> 1, y >> 1, 77) * 0.12;
         if (depth <= 2) c = C.edge;
-        else if (depth <= 11) c = ((x >> 1) + (y >> 1)) & 1 ? C.carpet : C.carpetAlt;   // carpet weave
-        else {
-          // brick wall: rows of 8px, bricks 16px wide, offset every other row
+        else if (depth <= 11) {
+          if (P === 'rack') c = (x & 3) < 2 ? C.top : C.topAlt;                         // floor grating
+          else if (P === 'tiles') c = ((x >> 3) + (y >> 3)) & 1 ? C.top : C.topAlt;      // linoleum
+          else if (P === 'soil') c = hash2(x, y >> 2, 31) > 0.7 ? C.topAlt : C.top;      // grass
+          else c = ((x >> 1) + (y >> 1)) & 1 ? C.top : C.topAlt;                         // carpet weave
+        } else if (P === 'brick') {
           const row = y >> 3, off = (row & 1) * 8, bx = (x + off) & 15, by = y & 7;
-          if (by === 7 || bx === 15) c = C.mortar;
-          else c = hash2((x + off) >> 4, row, 5) > 0.5 ? C.brick : C.brickAlt;
-          if (depth > 140) c = shade(c, 0.78);   // deeper floors: darker masonry
+          c = (by === 7 || bx === 15) ? C.mortar : hash2((x + off) >> 4, row, 5) > 0.5 ? C.body : C.bodyAlt;
+        } else if (P === 'rack') {
+          const bx = x % 24, by = y % 16;
+          if (bx === 0 || by === 0) c = C.mortar;
+          else if (bx === 20 && by === 4) { const hh = hash2(x / 24 | 0, y / 16 | 0, 9); c = hh > 0.9 ? LED_R : hh > 0.4 ? LED_G : C.bodyAlt; f = 1; }
+          else c = (by % 3 === 0 && bx > 3 && bx < 17) ? C.bodyAlt : C.body;
+        } else if (P === 'tiles') {
+          const bx = x % 12, by = y % 12;
+          c = (bx === 0 || by === 0) ? C.mortar : (((x / 12) | 0) + ((y / 12) | 0)) & 1 ? C.body : C.bodyAlt;
+        } else if (P === 'code') {
+          const p = tex.px[(y % tex.h) * tex.w + (x % tex.w)];
+          c = [p & 255, (p >> 8) & 255, (p >> 16) & 255]; f = 1;
+        } else {   // soil
+          c = hash2(x >> 2, y >> 2, 11) > 0.5 ? C.body : C.bodyAlt;
+          if (hash2(x >> 2, y >> 2, 13) > 0.95) c = STONE;
+          else if (depth < 40 && hash2(x, y >> 1, 21) > 0.985) c = ROOT;
         }
-        const f = 0.94 + n * 0.12;
+        if (depth > 140) c = shade(c, 0.78);
         px[i] = rgb32(clamp(c[0] * f | 0, 0, 255), clamp(c[1] * f | 0, 0, 255), clamp(c[2] * f | 0, 0, 255));
       }
     }
@@ -514,30 +658,17 @@ class Terrain {
     }
   }
 
-  decorate(rnd) {
-    const sack = g => {
-      g.fillStyle = '#8a6a3e'; g.fillRect(1, 3, 16, 19); g.fillRect(3, 1, 12, 3);
-      g.fillStyle = '#6e5230'; g.fillRect(1, 20, 16, 2); g.fillRect(8, 0, 2, 3);
-      g.fillStyle = '#e8dcc0'; g.fillRect(4, 8, 10, 8);
-      g.fillStyle = '#3b2a17'; g.fillRect(6, 10, 2, 4); g.fillRect(10, 10, 2, 4); g.fillRect(8, 9, 2, 1); // "DF"
-    };
-    const desk = g => {
-      g.fillStyle = '#7b5a3a'; g.fillRect(0, 14, 44, 4);
-      g.fillStyle = '#5c4229'; g.fillRect(2, 18, 3, 12); g.fillRect(39, 18, 3, 12);
-      g.fillStyle = '#20242e'; g.fillRect(14, 0, 18, 12); g.fillRect(21, 12, 4, 2);
-      g.fillStyle = '#2bd46a'; g.fillRect(16, 2, 8, 1); g.fillRect(16, 4, 12, 1); g.fillRect(18, 6, 9, 1); g.fillRect(16, 8, 5, 1);
-    };
-    const place = (fn, sw, sh, tries = 30) => {
+  decorate(rnd, theme) {
+    const place = (fn, sw, sh, tries = 40) => {
       for (let t = 0; t < tries; t++) {
-        const x = (this.w * (0.12 + rnd() * 0.76)) | 0;
-        const y = this.surfaceY(x + (sw >> 1));
-        const yl = this.surfaceY(x), yr = this.surfaceY(x + sw - 1);
-        if (y >= this.devnullY - 40 || Math.abs(yl - yr) > 6) continue;
-        this.stamp(x, Math.min(yl, yr) - sh + 2, sw, sh, fn);
+        const x = (this.w * (0.08 + rnd() * 0.84)) | 0;
+        const yl = this.surfaceY(x), yr = this.surfaceY(x + sw - 1), ym = this.surfaceY(x + (sw >> 1));
+        if (ym >= this.devnullY - 40 || Math.abs(yl - yr) > 6 || Math.abs(yl - ym) > 6) continue;
+        this.stamp(x, Math.min(yl, yr, ym) - sh + 2, sw, sh, fn);
         return;
       }
     };
-    place(sack, 18, 22); place(sack, 18, 22); place(desk, 44, 30);
+    for (const key of theme.deco) { const [sw, sh, fn] = DECO[key]; place(fn, sw, sh); }
   }
 
   // Workaround: steel girder stamped into the terrain
@@ -1750,8 +1881,8 @@ const UI = {
   drawHUD(g) {
     const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H, M = GAME.match;
     // top-left: build info + round
-    this.panel(g, 10, 10, 360, 44);
-    this.text(g, `> blame-game v${VERSION}  seed:${GAME.seed}`, 20, 28, { size: 13, color: '#7dffa8', shadow: false });
+    this.panel(g, 10, 10, 400, 44);
+    this.text(g, `> v${VERSION} seed:${GAME.seed} map:${GAME.theme.name}`, 20, 28, { size: 13, color: '#7dffa8', shadow: false });
     const dl = GAME.deadline ? 'DEADLINE! /dev/null steigt' : `Deadline in ${M.deadlineRound - GAME.round + 1} Runde(n)`;
     this.text(g, `Runde ${GAME.round}  ·  ${dl}`, 20, 46, { size: 12, color: GAME.deadline ? '#ff6b6b' : '#aaa', shadow: false });
     // top-center: Klimaanlage (wind, active in M3)
@@ -2117,6 +2248,13 @@ const MENUS = {
       if (I.wasPressed('Enter') || I.wasPressed('NumpadEnter')) { this.edit.done(this.edit.buf); this.edit = null; AUDIO.blip(1.2); }
       return;
     }
+    // easter eggs: type "sudo" or "blame" in the menu
+    if (I.typed.length) {
+      this.typedBuf = ((this.typedBuf || '') + I.typed.join('').toLowerCase()).slice(-12);
+      if (this.typedBuf.endsWith('sudo')) { this.msg = '[sudo] Passwort für blame-game: ******** – Netter Versuch. Dieser Vorfall wird gemeldet.'; AUDIO.choir(); this.typedBuf = ''; }
+      if (this.typedBuf.endsWith('blame')) { this.msg = `$ git blame prod.yml  →  ${pick(Object.values(TEAMS)).name} (vor 3 Minuten): "kleiner Fix, ungetestet"`; this.typedBuf = ''; }
+      if (this.typedBuf.endsWith('kaffee')) { this.msg = 'Deprecated Farm liefert: 1 Sack Bohnen, fair gehandelt, von einem Ex-Entwickler.'; this.typedBuf = ''; }
+    }
     if (I.wasPressed('ArrowUp')) { this.sel = (this.sel - 1 + items.length) % items.length; AUDIO.blip(1.1); }
     if (I.wasPressed('ArrowDown')) { this.sel = (this.sel + 1) % items.length; AUDIO.blip(1.1); }
     this.sel = clamp(this.sel, 0, items.length - 1);
@@ -2432,7 +2570,9 @@ const GAME = {
         this.banner('DEADLINE! Alle Nerven auf 1. /dev/null steigt.', '#ff6b6b');
         this.shake(10);
       }
-      this.terrain.devnullY = Math.max(120, this.terrain.devnullY - M.deadlineRise);
+      // the flood speeds up every round past the deadline (keeps matches short)
+      const over = this.round - M.deadlineRound;
+      this.terrain.devnullY = Math.max(60, this.terrain.devnullY - M.deadlineRise * (1 + (over - 1) * 0.6));
       for (const d of this.devs) if (!d.dead && d.y - 6 > this.terrain.devnullY) this.killDev(d, 'devnull');
       this.refreshTeams();
       this.checkWin();
@@ -2803,35 +2943,130 @@ function drawBackground(g) {
   grad.addColorStop(0, T.wallTop); grad.addColorStop(1, T.wallBottom);
   g.fillStyle = grad; g.fillRect(0, 0, W, H);
   const cx = CAMERA.x + CAMERA.sx, cy = CAMERA.y + CAMERA.sy;
-
-  // far layer: big office windows with a night skyline (parallax 0.15)
-  const p1 = 0.15, winW = 220, gap = 40, period = winW + gap;
-  const off1 = -((cx * p1) % period), wy = 80 - cy * 0.08;
-  for (let x = off1 - period; x < W + period; x += period) {
-    const idx = Math.floor((x + cx * p1) / period);
-    g.fillStyle = T.windowFrame; g.fillRect(Math.round(x) - 6, Math.round(wy) - 6, winW + 12, 332);
-    g.fillStyle = T.windowGlass; g.fillRect(Math.round(x), Math.round(wy), winW, 320);
-    // skyline blocks
-    for (let b = 0; b < 6; b++) {
-      const bh = 60 + hash2(idx, b, 3) * 180, bw = 30 + hash2(idx, b, 4) * 20;
-      const bx = Math.round(x + b * 38), by = Math.round(wy + 320 - bh);
-      g.fillStyle = '#0d1222'; g.fillRect(bx, by, Math.min(bw, winW - b * 38), bh);
-      for (let ly = by + 6; ly < wy + 312; ly += 10) for (let lx = bx + 4; lx < bx + bw - 4 && lx < x + winW - 4; lx += 8)
-        if (hash2(lx | 0, ly | 0, idx) > 0.78) { g.fillStyle = T.cityLights[(hash2(lx | 0, ly | 0, 9) * 3) | 0]; g.fillRect(lx, ly, 3, 3); }
-    }
-    g.fillStyle = T.windowFrame; g.fillRect(Math.round(x + winW / 2) - 2, Math.round(wy), 4, 320);
-  }
-  // mid layer: pillars with ceiling lamps (parallax 0.4)
-  const p2 = 0.4, per2 = 520, off2 = -((cx * p2) % per2);
-  for (let x = off2 - per2; x < W + per2; x += per2) {
-    g.fillStyle = T.pillar; g.fillRect(Math.round(x), 0, 46, H);
-    g.fillStyle = 'rgba(255,255,255,0.04)'; g.fillRect(Math.round(x) + 4, 0, 6, H);
-    const ly = Math.round(30 - cy * 0.2);
-    g.fillStyle = T.lamp; g.fillRect(Math.round(x) + 200, ly, 90, 6);
-    g.fillStyle = 'rgba(255,244,196,0.05)';
-    g.beginPath(); g.moveTo(x + 200, ly + 6); g.lineTo(x + 290, ly + 6); g.lineTo(x + 340, ly + 220); g.lineTo(x + 150, ly + 220); g.fill();
-  }
+  (BACKGROUNDS[GAME.themeKey] || BACKGROUNDS.office)(g, cx, cy, T, W, H);
 }
+
+// repeat a layer horizontally with parallax p and period per; fn(x, index)
+function parallax(cx, p, per, W, fn) {
+  const off = -((cx * p) % per);
+  for (let x = off - per; x < W + per; x += per) fn(Math.round(x), Math.floor((x + cx * p) / per));
+}
+
+const BACKGROUNDS = {
+  office(g, cx, cy, T, W, H) {
+    const winW = 220, wy = 80 - cy * 0.08;
+    parallax(cx, 0.15, 260, W, (x, idx) => {
+      g.fillStyle = T.windowFrame; g.fillRect(x - 6, Math.round(wy) - 6, winW + 12, 332);
+      g.fillStyle = T.windowGlass; g.fillRect(x, Math.round(wy), winW, 320);
+      for (let b = 0; b < 6; b++) {
+        const bh = 60 + hash2(idx, b, 3) * 180, bw = 30 + hash2(idx, b, 4) * 20;
+        const bx = Math.round(x + b * 38), by = Math.round(wy + 320 - bh);
+        g.fillStyle = '#0d1222'; g.fillRect(bx, by, Math.min(bw, winW - b * 38), bh);
+        for (let ly = by + 6; ly < wy + 312; ly += 10) for (let lx = bx + 4; lx < bx + bw - 4 && lx < x + winW - 4; lx += 8)
+          if (hash2(lx - x + idx * 999, ly | 0, idx) > 0.78) { g.fillStyle = T.cityLights[(hash2(lx | 0, ly | 0, 9) * 3) | 0]; g.fillRect(lx, ly, 3, 3); }
+      }
+      g.fillStyle = T.windowFrame; g.fillRect(Math.round(x + winW / 2) - 2, Math.round(wy), 4, 320);
+    });
+    parallax(cx, 0.4, 520, W, x => {
+      g.fillStyle = T.pillar; g.fillRect(x, 0, 46, H);
+      g.fillStyle = 'rgba(255,255,255,0.04)'; g.fillRect(x + 4, 0, 6, H);
+      const ly = Math.round(30 - cy * 0.2);
+      g.fillStyle = T.lamp; g.fillRect(x + 200, ly, 90, 6);
+      g.fillStyle = 'rgba(255,244,196,0.05)';
+      g.beginPath(); g.moveTo(x + 200, ly + 6); g.lineTo(x + 290, ly + 6); g.lineTo(x + 340, ly + 220); g.lineTo(x + 150, ly + 220); g.fill();
+    });
+  },
+
+  serverroom(g, cx, cy, T, W, H) {
+    // far: endless rack rows with blinking LEDs
+    const ry = Math.round(60 - cy * 0.1);
+    parallax(cx, 0.15, 70, W, (x, idx) => {
+      g.fillStyle = '#0e131b'; g.fillRect(x, ry, 60, 420);
+      for (let i = 0; i < 26; i++) {
+        g.fillStyle = '#141b26'; g.fillRect(x + 4, ry + 6 + i * 16, 52, 12);
+        const on = hash2(idx, i, (GAME.tick >> 4) + (i % 3)) > 0.5;
+        g.fillStyle = on ? (hash2(idx, i, 5) > 0.9 ? '#ff4b4b' : '#3bff6a') : '#10301a'; g.fillRect(x + 46, ry + 10 + i * 16, 3, 2);
+        if (hash2(idx, i, 6) > 0.6) { g.fillStyle = on ? '#4f8cff' : '#18264a'; g.fillRect(x + 40, ry + 10 + i * 16, 3, 2); }
+      }
+    });
+    // mid: cable trays
+    parallax(cx, 0.35, 400, W, x => {
+      const yy = Math.round(40 - cy * 0.18);
+      g.fillStyle = '#2a303b'; g.fillRect(x, yy, 380, 8);
+      g.fillStyle = '#ffd23f'; g.fillRect(x + 10, yy + 8, 2, 60); g.fillStyle = '#3b7bd9'; g.fillRect(x + 40, yy + 8, 2, 90);
+      g.fillStyle = '#d94a4a'; g.fillRect(x + 120, yy + 8, 2, 40);
+    });
+    g.fillStyle = 'rgba(80,160,255,0.05)'; g.fillRect(0, 0, W, H);
+  },
+
+  canteen(g, cx, cy, T, W, H) {
+    const wy = Math.round(70 - cy * 0.08);
+    parallax(cx, 0.12, 300, W, (x, idx) => {
+      g.fillStyle = '#d8e6f0'; g.fillRect(x, wy, 260, 240);
+      g.fillStyle = '#a8d0ec'; g.fillRect(x + 8, wy + 8, 116, 224); g.fillRect(x + 136, wy + 8, 116, 224);
+      g.fillStyle = '#7fb07a'; g.fillRect(x + 8, wy + 180, 244, 52);   // trees outside
+      g.fillStyle = '#fff'; g.fillRect(x + 30 + (idx % 3) * 20, wy + 40, 40, 10);   // clouds
+    });
+    parallax(cx, 0.4, 900, W, (x, idx) => {
+      const yy = Math.round(330 - cy * 0.2);
+      g.fillStyle = '#8a6a4a'; g.fillRect(x, yy, 520, 60); g.fillStyle = '#c0c4c8'; g.fillRect(x, yy - 8, 520, 8);
+      g.fillStyle = '#20242e'; g.fillRect(x + 560, yy - 160, 220, 120);
+      g.fillStyle = '#ffd23f'; g.font = `bold 14px ${CONFIG.FONT_MONO}`; g.textAlign = 'left'; g.textBaseline = 'top';
+      g.fillText('HEUTE:', x + 572, yy - 150);
+      g.fillStyle = '#fff'; g.font = `12px ${CONFIG.FONT_MONO}`;
+      g.fillText('Spaghetti (Legacy)', x + 572, yy - 128); g.fillText('Microservice-Salat', x + 572, yy - 110);
+      g.fillText('Kaffee: Deprecated', x + 572, yy - 92); g.fillText('         Farm Bio', x + 572, yy - 76);
+      g.textBaseline = 'alphabetic';
+      for (let i = 0; i < 4; i++) { g.fillStyle = '#2a2a33'; g.fillRect(x + 30 + i * 110, yy - 34, 24, 26); g.fillStyle = '#3bff6a'; g.fillRect(x + 46 + i * 110, yy - 30, 3, 3); }
+      // microwave queue
+      for (let i = 0; i < 5; i++) { g.fillStyle = ['#4f8cff', '#ff5fa2', '#ffb03b', '#5fd86b', '#c58cff'][(i + idx) % 5]; g.fillRect(x + 380 + i * 14, yy - 26, 8, 18); g.fillStyle = '#f0c8a0'; g.fillRect(x + 381 + i * 14, yy - 33, 6, 6); }
+    });
+  },
+
+  legacy(g, cx, cy, T, W, H) {
+    g.font = `12px ${CONFIG.FONT_MONO}`; g.textAlign = 'left'; g.textBaseline = 'top';
+    parallax(cx, 0.2, 16, W, (x, idx) => {
+      const speed = 0.3 + hash2(idx, 0, 1) * 1.2, len = 8 + (hash2(idx, 0, 2) * 14 | 0);
+      const head = ((GAME.tick * speed + hash2(idx, 0, 3) * 900) % (H + 300)) - 100;
+      for (let k = 0; k < len; k++) {
+        const y = head - k * 14;
+        if (y < -14 || y > H) continue;
+        g.fillStyle = k === 0 ? 'rgba(170,255,200,0.45)' : `rgba(51,255,119,${0.2 * (1 - k / len)})`;
+        g.fillText('{}();=<>01GOTO'[(idx * 7 + k + (GAME.tick >> 3)) % 14], x, y);
+      }
+    });
+    g.textBaseline = 'alphabetic';
+    parallax(cx, 0.45, 700, W, (x, idx) => {
+      g.fillStyle = 'rgba(51,255,119,0.06)'; g.font = `bold 160px ${CONFIG.FONT_MONO}`;
+      g.fillText(['{', '}', ';', 'GOTO'][idx & 3], x, Math.round(420 - cy * 0.2));
+    });
+  },
+
+  forest(g, cx, cy, T, W, H) {
+    // sun + hills
+    g.fillStyle = '#ffe9a8'; g.beginPath(); g.arc(W * 0.75 - cx * 0.02, 120 - cy * 0.03, 40, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#7a9a8a';
+    g.beginPath(); g.moveTo(0, H);
+    for (let x = 0; x <= W; x += 16) g.lineTo(x, 330 - cy * 0.06 + Math.sin((x + cx * 0.1) / 160) * 40 + Math.sin((x + cx * 0.1) / 57) * 14);
+    g.lineTo(W, H); g.fill();
+    // datacenter in the forest + far pines
+    parallax(cx, 0.25, 140, W, (x, idx) => {
+      const base = Math.round(470 - cy * 0.14), h = 60 + hash2(idx, 1, 7) * 70;
+      g.fillStyle = '#3e6b52';
+      for (let i = 0; i < 5; i++) g.fillRect(x + 70 - (6 + i * 5), base - h + i * (h / 5), (6 + i * 5) * 2, h / 5 + 1);
+      if (idx % 5 === 0) {
+        g.fillStyle = '#c9ced4'; g.fillRect(x - 20, base - 50, 90, 50); g.fillStyle = '#8a929c'; g.fillRect(x - 20, base - 50, 90, 5);
+        for (let i = 0; i < 6; i++) { g.fillStyle = ((GAME.tick >> 4) + i) % 3 ? '#3bff6a' : '#145a24'; g.fillRect(x - 12 + i * 12, base - 36, 3, 2); }
+        g.fillStyle = '#555'; g.fillRect(x + 60, base - 80, 2, 30);   // antenna
+      }
+    });
+    parallax(cx, 0.45, 90, W, (x, idx) => {
+      const base = Math.round(560 - cy * 0.22), h = 90 + hash2(idx, 2, 8) * 80;
+      g.fillStyle = '#2c4f3a';
+      for (let i = 0; i < 5; i++) g.fillRect(x + 45 - (8 + i * 7), base - h + i * (h / 5), (8 + i * 7) * 2, h / 5 + 1);
+    });
+  },
+};
 
 function drawDevNull(g, t) {
   const y0 = t.devnullY, x0 = Math.floor(CAMERA.x) - 20, x1 = x0 + CONFIG.VIEW_W + 40;
