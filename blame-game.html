@@ -3,9 +3,20 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 1.2.0
+  VERSION: 1.3.0
 
   CHANGELOG
+  1.3.0 – Welten & Weltgenerator:
+    - 6 Kartenformen: Burndown-Hügel, Microservices (schwebende Inseln), Tech-Debt-Höhle
+      (Decke, Tropfsteine, Säulen, Oberlichter), Abteilungs-Silos (Türme + Brücken),
+      Kommunikationsgraben (Schlucht, ggf. Felsbogen), Hierarchie-Pyramide (Terrassen)
+    - Weltgenerator im Match-Setup (welt --generate): Thema, Form, Höhlen, Inseln, Gelände,
+      Größe (klein/normal/groß), Seed, "würfeln" und "alles würfeln", Live-Vorschau
+    - Optik: Schattierung unter Überhängen, Gras/Blumen/Wurzeln, hängende Kabel, Code-Tropfen,
+      Kaffeeflecken, Lampen; 15 neue Deko-Objekte, Deko-Menge wächst mit der Kartengröße
+    - Spawns, Minen, Kisten und Deko finden jede Oberfläche (auch unter Höhlendecken);
+      Kisten fallen in Höhlen unter der Decke oder durch Oberlichter
+    - URL-Option &form=<hills|islands|cave|towers|canyon|pyramid>
   1.2.0 – Mobile:
     - Touch-Steuerung als Overlay: Steuerkreuz (laufen/zielen), FEUER (halten = aufladen,
       mit Ladering), SPRUNG, SALTO, WAFFEN, Zünder-Taste, Pause, Kamera, Boss-Taste
@@ -120,7 +131,7 @@
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -271,7 +282,7 @@ const THEMES = {
     pillar: '#1e2436', lamp: '#fff4c4',
     edge: '#9fb3c8', top: '#4b5d78', topAlt: '#425270',
     body: '#6d6a72', bodyAlt: '#615e66', mortar: '#3c3a42',
-    burnt: 0.5, deco: ['desk', 'desk', 'plant', 'chair', 'sack', 'sack'],
+    burnt: 0.5, deco: ['desk', 'desk', 'plant', 'chair', 'sack', 'sack', 'printer', 'watercooler', 'whiteboard', 'plant'],
   },
   serverroom: {
     name: 'Serverraum', pattern: 'rack',
@@ -279,7 +290,7 @@ const THEMES = {
     wallTop: '#05080d', wallBottom: '#0d141d',
     edge: '#7fd6ff', top: '#3a4250', topAlt: '#2c333f',
     body: '#2a303b', bodyAlt: '#232833', mortar: '#12161d',
-    burnt: 0.45, deco: ['rackbox', 'rackbox', 'cables', 'bunker', 'sack'],
+    burnt: 0.45, deco: ['rackbox', 'rackbox', 'cables', 'bunker', 'sack', 'ups', 'fan', 'tapes', 'rackbox'],
   },
   canteen: {
     name: 'Kantine', pattern: 'tiles',
@@ -287,7 +298,7 @@ const THEMES = {
     wallTop: '#3a4a5a', wallBottom: '#7a8a96',
     edge: '#f2d36b', top: '#c9a24a', topAlt: '#b8913c',
     body: '#e6e8ea', bodyAlt: '#cfe0ee', mortar: '#9aa4ad',
-    burnt: 0.55, deco: ['coffeemachine', 'coffeemachine', 'microwave', 'trays', 'sack'],
+    burnt: 0.55, deco: ['coffeemachine', 'coffeemachine', 'microwave', 'trays', 'sack', 'fridge', 'vending', 'table', 'table'],
   },
   legacy: {
     name: 'Legacy-Codebase', pattern: 'code',
@@ -295,7 +306,7 @@ const THEMES = {
     wallTop: '#020304', wallBottom: '#06100a',
     edge: '#33ff77', top: '#123020', topAlt: '#0f281a',
     body: '#15181e', bodyAlt: '#15181e', mortar: '#0b0d10',
-    burnt: 0.4, deco: ['goto', 'goto', 'semicolon', 'sack'],
+    burnt: 0.4, deco: ['goto', 'goto', 'semicolon', 'sack', 'crt', 'crt', 'floppy', 'floppy', 'semicolon'],
   },
   forest: {
     name: 'Rechenzentrum im Wald', pattern: 'soil',
@@ -303,12 +314,42 @@ const THEMES = {
     wallTop: '#5d8fc4', wallBottom: '#f0c48a',
     edge: '#7ccf4a', top: '#3f8a2e', topAlt: '#367a27',
     body: '#6b4a2e', bodyAlt: '#5f4128', mortar: '#4a3320',
-    burnt: 0.5, deco: ['pine', 'pine', 'pine', 'farmsign', 'sack', 'sack', 'sack', 'container'],
+    burnt: 0.5, deco: ['pine', 'pine', 'pine', 'farmsign', 'sack', 'sack', 'sack', 'container', 'mushroom', 'mushroom', 'rock', 'stump', 'pine'],
   },
 };
 
 // ---- decoration stamps (destructible terrain pieces): [w, h, draw(g)] ----
 const DECO = {
+  printer: [26, 20, g => {
+    g.fillStyle = '#c9cdd2'; g.fillRect(0, 6, 26, 14); g.fillStyle = '#9aa1a8'; g.fillRect(0, 6, 26, 2);
+    g.fillStyle = '#fff'; g.fillRect(5, 0, 16, 7); g.fillStyle = '#333'; g.fillRect(4, 12, 18, 2);
+    g.fillStyle = '#ff4b4b'; g.fillRect(21, 9, 2, 2);   // paper jam, as always
+  }],
+  watercooler: [14, 32, g => {
+    g.fillStyle = '#8fc7ff'; g.fillRect(2, 0, 10, 12); g.fillStyle = '#5a9ad9'; g.fillRect(2, 0, 10, 2);
+    g.fillStyle = '#e6e8ea'; g.fillRect(0, 12, 14, 20); g.fillStyle = '#3b7bd9'; g.fillRect(4, 18, 2, 2); g.fillStyle = '#d94a4a'; g.fillRect(8, 18, 2, 2);
+  }],
+  whiteboard: [40, 34, g => {
+    g.fillStyle = '#555'; g.fillRect(4, 24, 2, 10); g.fillRect(34, 24, 2, 10);
+    g.fillStyle = '#9aa1a8'; g.fillRect(0, 0, 40, 25); g.fillStyle = '#f4f4f4'; g.fillRect(1, 1, 38, 22);
+    g.fillStyle = '#3b7bd9'; g.font = 'bold 7px monospace'; g.textBaseline = 'top'; g.fillText('TODO:', 3, 3);
+    g.fillStyle = '#d94a4a'; g.fillText('FIX ALL', 3, 12); g.fillRect(28, 6, 8, 1); g.fillRect(28, 6, 1, 10);
+  }],
+  ups: [24, 18, g => { g.fillStyle = '#1b1e25'; g.fillRect(0, 0, 24, 18); g.fillStyle = '#2a2e38'; g.fillRect(1, 1, 22, 4); g.fillStyle = '#ffb03b'; g.fillRect(3, 9, 6, 2); g.fillStyle = '#3bff6a'; g.fillRect(19, 9, 2, 2); }],
+  fan: [18, 18, g => { g.fillStyle = '#2a2e38'; g.fillRect(0, 0, 18, 18); g.fillStyle = '#12161d'; g.beginPath(); g.arc(9, 9, 7, 0, 7); g.fill(); g.fillStyle = '#7fd6ff'; g.fillRect(8, 3, 2, 12); g.fillRect(3, 8, 12, 2); }],
+  tapes: [22, 16, g => { for (let i = 0; i < 3; i++) { g.fillStyle = ['#2a2e38', '#3a4250', '#2a2e38'][i]; g.fillRect(0, i * 5, 22, 5); g.fillStyle = '#e6e8ea'; g.fillRect(2, i * 5 + 1, 6, 2); } g.fillStyle = '#111'; g.fillRect(0, 15, 22, 1); }],
+  fridge: [20, 36, g => { g.fillStyle = '#e6e8ea'; g.fillRect(0, 0, 20, 36); g.fillStyle = '#9aa4ad'; g.fillRect(0, 12, 20, 1); g.fillRect(16, 4, 2, 6); g.fillRect(16, 16, 2, 10); g.fillStyle = '#ffd23f'; g.fillRect(3, 18, 6, 6); g.fillStyle = '#ff6b6b'; g.fillRect(10, 20, 4, 4); }],
+  vending: [22, 40, g => {
+    g.fillStyle = '#c4161c'; g.fillRect(0, 0, 22, 40); g.fillStyle = '#111'; g.fillRect(2, 3, 13, 28);
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) { g.fillStyle = ['#ffd23f', '#3bff6a', '#8fc7ff'][(r + c) % 3]; g.fillRect(3 + c * 4, 5 + r * 7, 3, 4); }
+    g.fillStyle = '#e6e8ea'; g.fillRect(17, 8, 3, 6); g.fillStyle = '#333'; g.fillRect(2, 33, 13, 4);
+  }],
+  table: [40, 18, g => { g.fillStyle = '#b8913c'; g.fillRect(0, 4, 40, 4); g.fillStyle = '#7a5f2a'; g.fillRect(3, 8, 3, 10); g.fillRect(34, 8, 3, 10); g.fillStyle = '#fff'; g.fillRect(8, 1, 7, 3); g.fillStyle = '#c4161c'; g.fillRect(24, 0, 8, 4); }],
+  crt: [26, 24, g => { g.fillStyle = '#c9c2a8'; g.fillRect(0, 0, 26, 20); g.fillRect(6, 20, 14, 4); g.fillStyle = '#0a1a0f'; g.fillRect(3, 3, 20, 13); g.fillStyle = '#33ff77'; g.fillRect(5, 5, 10, 1); g.fillRect(5, 8, 14, 1); g.fillRect(5, 11, 4, 1); }],
+  floppy: [14, 14, g => { g.fillStyle = '#2a2e38'; g.fillRect(0, 0, 14, 14); g.fillStyle = '#9aa6b2'; g.fillRect(3, 0, 8, 5); g.fillStyle = '#e6e8ea'; g.fillRect(2, 8, 10, 6); g.fillStyle = '#d94a4a'; g.fillRect(3, 9, 8, 1); }],
+  mushroom: [12, 12, g => { g.fillStyle = '#e6e0d0'; g.fillRect(4, 6, 4, 6); g.fillStyle = '#d94a4a'; g.fillRect(0, 2, 12, 5); g.fillRect(2, 0, 8, 2); g.fillStyle = '#fff'; g.fillRect(3, 3, 2, 2); g.fillRect(8, 2, 2, 2); }],
+  rock: [26, 14, g => { g.fillStyle = '#76746e'; g.fillRect(2, 4, 22, 10); g.fillRect(6, 1, 12, 4); g.fillStyle = '#9a978f'; g.fillRect(6, 1, 8, 2); g.fillRect(3, 5, 5, 2); g.fillStyle = '#5a5852'; g.fillRect(2, 12, 22, 2); }],
+  stump: [20, 12, g => { g.fillStyle = '#5a3a1e'; g.fillRect(2, 2, 16, 10); g.fillRect(0, 9, 20, 3); g.fillStyle = '#c49a5e'; g.fillRect(3, 0, 14, 3); g.fillStyle = '#8a6a3e'; g.fillRect(7, 1, 6, 1); }],
   sack: [18, 22, g => {   // Deprecated Farm coffee sack
     g.fillStyle = '#8a6a3e'; g.fillRect(1, 3, 16, 19); g.fillRect(3, 1, 12, 3);
     g.fillStyle = '#6e5230'; g.fillRect(1, 20, 16, 2); g.fillRect(8, 0, 2, 3);
@@ -720,6 +761,94 @@ function touchPrompt(label, current, digits) {
    TERRAIN  (pixel mask + offscreen canvas, kept 1:1 in sync)
    mask: 0 = empty, 1 = solid, 2 = solid & burnt (prevents stacked darkening)
    ===================================================================== */
+/* ---- world generator: map shapes ("Formen") + options, all seeded ---- */
+const WORLDGEN = {
+  layouts: {
+    hills:   { name: 'Burndown-Hügel',      desc: 'Klassisches Hügelland mit Höhlen und schwebenden Schreibtisch-Inseln.' },
+    islands: { name: 'Microservices',       desc: 'Lauter kleine Inseln über /dev/null. Jede deployt für sich, keine redet mit der anderen.' },
+    cave:    { name: 'Tech-Debt-Höhle',     desc: 'Eine Decke über allem, Tropfsteine und Säulen. Oberlichter lassen Luftschläge und Kisten durch.' },
+    towers:  { name: 'Abteilungs-Silos',    desc: 'Steile Türme mit flachen Dächern, dazwischen Abgründe und wackelige Brücken.' },
+    canyon:  { name: 'Kommunikationsgraben', desc: 'Zwei Hochplateaus, dazwischen eine tiefe Schlucht. Manchmal führt eine Brücke hinüber.' },
+    pyramid: { name: 'Hierarchie-Pyramide', desc: 'Ein Berg aus Treppenstufen. Ganz oben sitzt die Geschäftsführung.' },
+  },
+  levels: ['wenig', 'normal', 'viele'],
+  roughNames: ['flach', 'normal', 'wild'],
+  sizes: { small: { name: 'klein', w: 1700, h: 1000 }, normal: { name: 'normal', w: 2560, h: 1280 }, large: { name: 'groß', w: 3400, h: 1400 } },
+  defaults() { return { layout: 'random', caves: 1, islands: 1, rough: 1, size: 'normal' }; },
+  // fill in 'random' choices from the seed so a seed always gives the same map
+  resolve(seed, o = {}) {
+    const r = mulberry32((seed ^ 0x51A7E) >>> 0), keys = Object.keys(this.layouts);
+    const d = { ...this.defaults(), ...o };
+    if (!this.layouts[d.layout]) d.layout = keys[Math.floor(r() * keys.length)];
+    return d;
+  },
+  label(o) { return this.layouts[o.layout] ? this.layouts[o.layout].name : 'zufällig'; },
+
+  // 1D height profile (y of the ground per column); h + 40 = no ground (void)
+  surface(layout, w, h, s, rnd, rough, gen) {
+    const surf = new Float32Array(w), amp = [0.55, 1, 1.45][rough], VOID = h + 40;
+    const n = x => fbm1(x / 420, s, 3) * 0.6 + fbm1(x / 130, s + 5, 3) * 0.3 + fbm1(x / 40, s + 9, 2) * 0.1;
+    const fine = x => (fbm1(x / 36, s + 13, 2) - 0.5) * 14 * amp;
+    const edgeFall = () => { for (let x = 0; x < w; x++) { const t = x / w, e = smoothstep(0, 0.07, t) * smoothstep(0, 0.07, 1 - t); surf[x] = lerp(VOID, surf[x], e); } };
+    if (layout === 'islands') {   // ground is built from big floating blobs in generate()
+      surf.fill(VOID);
+      const k = 5 + Math.floor(rnd() * 3), span = w * 0.84 / k;
+      surf.blobs = [];
+      for (let i = 0; i < k; i++) surf.blobs.push({
+        cx: w * 0.08 + span * (i + 0.5) + (rnd() - 0.5) * span * 0.3, rx: span * (0.4 + rnd() * 0.1),
+        cy: h * (0.34 + rnd() * 0.28), ry: 90 + rnd() * 80 * amp,
+      });
+      return surf;
+    }
+    if (layout === 'towers') {
+      let x = Math.round(w * 0.06), prevTop = h * 0.5;
+      surf.fill(VOID);
+      const bridges = [];
+      while (x < w * 0.94) {
+        const tw = 90 + Math.floor(rnd() * 130);
+        const top = clamp(prevTop + (rnd() - 0.5) * h * 0.42 * amp, h * 0.2, h * 0.66);
+        for (let i = x; i < Math.min(w, x + tw); i++) surf[i] = top + (rough === 2 ? fine(i) * 0.3 : 0);
+        x += tw;
+        if (rnd() < 0.55) {   // gap to the next tower, maybe with a bridge
+          const gap = 40 + Math.floor(rnd() * 80);
+          if (rnd() < 0.6) bridges.push({ x0: x - 4, x1: x + gap + 4, side: top });
+          x += gap;
+        }
+        prevTop = top;
+      }
+      surf.bridges = bridges;
+      return surf;
+    }
+    if (layout === 'canyon') {
+      const c = w * (0.42 + rnd() * 0.16), hw = w * (0.11 + rnd() * 0.06), plateau = h * (0.28 + rnd() * 0.08), floor = h * 0.8;
+      for (let x = 0; x < w; x++) {
+        const u = Math.abs(x - c) / hw;
+        const valley = u < 1 ? lerp(floor, plateau, smoothstep(0.15, 1, u) ** 1.6) : plateau;
+        surf[x] = valley + (n(x) - 0.5) * h * 0.18 * amp;
+      }
+      edgeFall();
+      surf.arch = rnd() < 0.7 ? { x0: c - hw * 0.9, x1: c + hw * 0.9, y: plateau + 36 } : null;
+      return surf;
+    }
+    if (layout === 'pyramid') {
+      const c = w * (0.45 + rnd() * 0.1), hw = w * 0.4, step = 34 + Math.floor(rnd() * 22);
+      for (let x = 0; x < w; x++) {
+        const u = Math.min(1, Math.abs(x - c) / hw);
+        let y = h * 0.82 - (1 - u) * h * 0.62;
+        y = Math.round(y / step) * step;                          // terraces
+        surf[x] = y + (rough ? fine(x) * (rough === 2 ? 0.7 : 0.25) : 0);
+      }
+      edgeFall();
+      return surf;
+    }
+    // hills (default) and the floor of the cave
+    const base = layout === 'cave' ? 0.6 : gen.base, a = layout === 'cave' ? 0.26 : gen.amp;
+    for (let x = 0; x < w; x++) surf[x] = h * base + h * a * (0.5 + (n(x) - 0.5) * amp);
+    edgeFall();
+    return surf;
+  },
+};
+
 class Terrain {
   constructor(w, h) {
     this.w = w; this.h = h;
@@ -743,21 +872,41 @@ class Terrain {
     return `rgb(${p & 255},${(p >> 8) & 255},${(p >> 16) & 255})`;
   }
 
-  generate(seed, theme) {
+  generate(seed, theme, opts) {
     const { w, h, mask } = this;
+    const o = WORLDGEN.resolve(seed, opts);
+    this.world = o;
+    this.devnullY = h - CONFIG.DEVNULL_OFFSET;
     const rnd = mulberry32(seed);
     const s = (seed * 7919) | 0;
     mask.fill(0);
+    const L = o.layout, VOID = h + 40;
 
-    // 1) height profile: layered 1D noise, falling off at both map edges (into /dev/null)
-    const surf = new Float32Array(w);
-    for (let x = 0; x < w; x++) {
-      const n = fbm1(x / 420, s, 3) * 0.6 + fbm1(x / 130, s + 5, 3) * 0.3 + fbm1(x / 40, s + 9, 2) * 0.1;
-      let y = h * theme.gen.base + n * h * theme.gen.amp;
-      const t = x / w, edge = smoothstep(0, 0.07, t) * smoothstep(0, 0.07, 1 - t);
-      surf[x] = lerp(h + 40, y, edge);
+    // 1) height profile for the chosen shape (falls off at the map edges into /dev/null)
+    const surf = WORLDGEN.surface(L, w, h, s, rnd, o.rough, theme.gen);
+    // cave ceiling (with skylights) – only for the cave layout
+    let ceil = null;
+    if (L === 'cave') {
+      ceil = new Float32Array(w);
+      const lights = [];
+      for (let i = 0, k = 1 + Math.floor(rnd() * 2); i < k; i++) lights.push({ c: w * (0.2 + 0.6 * (i + rnd()) / k), hw: 70 + rnd() * 60 });
+      for (let x = 0; x < w; x++) {
+        let y = h * 0.14 + fbm1(x / 160, s + 41, 3) * h * 0.14;
+        if (hash2(x >> 3, 0, s + 43) > 0.86) y += 12 + hash2(x >> 3, 1, s + 44) * 46 * (1 - Math.abs(((x & 7) - 3.5) / 4));   // stalactites
+        for (const l of lights) { const u = Math.abs(x - l.c) / l.hw; if (u < 1) y = lerp(-1, y, smoothstep(0.55, 1, u)); }
+        ceil[x] = Math.min(y, surf[x] - 90);
+      }
+      // a few pillars from floor to ceiling
+      for (let i = 0, k = 2 + Math.floor(rnd() * 2); i < k; i++) {
+        const c = w * (0.15 + rnd() * 0.7), pw = 22 + rnd() * 26;
+        for (let x = Math.max(0, c - pw * 2 | 0); x < Math.min(w, c + pw * 2); x++) {
+          const u = Math.abs(x - c) / pw;
+          if (u < 2 && ceil[x] > 0) ceil[x] = Math.max(ceil[x], surf[x] - (surf[x] - ceil[x]) * clamp((u - 0.6) / 1.4, 0, 1) ** 0.7);
+        }
+      }
     }
     // 2) fill + caves (2D noise, never too close to the surface)
+    const caveThr = theme.gen.cave + [0.09, 0, -0.07][o.caves];
     for (let x = 0; x < w; x++) {
       const top = Math.max(0, Math.ceil(surf[x]));
       for (let y = top; y < h; y++) {
@@ -765,29 +914,58 @@ class Terrain {
         let isSolid = true;
         if (depth > 30) {
           const c = fbm2(x / 110, y / 70, s + 101, 3);
-          const thr = theme.gen.cave + 0.15 * (1 - smoothstep(30, 120, depth));
+          const thr = caveThr + 0.15 * (1 - smoothstep(30, 120, depth));
           if (c > thr) isSolid = false;
         }
         if (isSolid) mask[y * w + x] = 1;
       }
+      if (ceil) for (let y = 0; y < Math.min(h, ceil[x]); y++) mask[y * w + x] = 1;
     }
-    // 3) floating platforms ("Schreibtisch-Inseln")
-    const count = theme.gen.islands + Math.floor(rnd() * 3);
-    for (let i = 0; i < count; i++) {
-      const cx = w * (0.15 + rnd() * 0.7) | 0;
-      const rx = 50 + rnd() * 90, ry = 14 + rnd() * 18;
-      const cy = Math.max(120, surf[cx] - 120 - rnd() * 180) | 0;
+    const blob = (cx, cy, rx, ry, salt) => {
       for (let y = (cy - ry - 6) | 0; y <= cy + ry + 6; y++) {
         for (let x = (cx - rx - 6) | 0; x <= cx + rx + 6; x++) {
           if (x < 0 || x >= w || y < 0 || y >= h) continue;
           const dx = (x - cx) / rx, dy = (y - cy) / (y < cy ? ry * 0.6 : ry);
-          const wob = (noise2(x / 18, y / 18, s + 300 + i) - 0.5) * 0.5;
+          const wob = (noise2(x / 18, y / 18, s + 300 + salt) - 0.5) * 0.5;
           if (dx * dx + dy * dy < 1 + wob) mask[y * w + x] = 1;
         }
       }
+    };
+    const plank = (x0, x1, y, th) => {   // bridges: thin, slightly sagging
+      for (let x = Math.max(0, x0 | 0); x <= Math.min(w - 1, x1); x++) {
+        const u = (x - x0) / (x1 - x0), yy = Math.round(y + Math.sin(u * Math.PI) * 10);
+        for (let k = 0; k < th; k++) if (yy + k >= 0 && yy + k < h) mask[(yy + k) * w + x] = 1;
+      }
+    };
+    // shape extras
+    if (surf.blobs) for (let i = 0; i < surf.blobs.length; i++) {
+      const b = surf.blobs[i];
+      blob(b.cx, b.cy, b.rx, b.ry, 900 + i);
+      // holes inside the big islands
+      for (let y = Math.max(0, b.cy - b.ry | 0); y < Math.min(h, b.cy + b.ry); y++) for (let x = Math.max(0, b.cx - b.rx | 0); x < Math.min(w, b.cx + b.rx); x++)
+        if (y > b.cy - b.ry * 0.6 + 30 && fbm2(x / 70, y / 50, s + 101, 3) > caveThr + 0.04) mask[y * w + x] = 0;
     }
-    // 4) paint
+    if (surf.bridges) for (const b of surf.bridges) plank(b.x0, b.x1, Math.max(surf[Math.max(0, b.x0 - 2)], surf[Math.min(w - 1, b.x1 + 2)]) + 2, 7);
+    if (surf.arch) {
+      const a = surf.arch;
+      for (let x = Math.max(0, a.x0 | 0); x < Math.min(w, a.x1); x++) {
+        const u = (x - a.x0) / (a.x1 - a.x0), yy = a.y + Math.sin(u * Math.PI) * -26;
+        for (let y = yy | 0; y < yy + 18 + Math.abs(u - 0.5) * 50; y++) if (y >= 0 && y < h && noise2(x / 14, y / 14, s + 77) > 0.22) mask[y * w + x] = 1;
+      }
+    }
+    // 3) floating platforms ("Schreibtisch-Inseln")
+    const iBase = L === 'islands' ? theme.gen.islands + 2 : L === 'towers' ? 1 : theme.gen.islands;
+    const count = Math.round((iBase + Math.floor(rnd() * 3)) * [0.35, 1, 1.8][o.islands] * w / 2560);
+    for (let i = 0; i < count; i++) {
+      const cx = w * (0.15 + rnd() * 0.7) | 0;
+      const rx = 50 + rnd() * 90, ry = 14 + rnd() * 18;
+      let cy = Math.max(120, Math.min(surf[cx], h * 0.75) - 120 - rnd() * 180) | 0;
+      if (ceil) { const lo = Math.max(ceil[cx], 0) + 70, hi = surf[cx] - 70; if (hi - lo < 40) continue; cy = (lo + rnd() * (hi - lo)) | 0; }
+      blob(cx, cy, rx, ry, i);
+    }
+    // 4) paint (+ shading and surface details)
     this.paintAll(theme);
+    this.details(theme, s);
     // 5) decoration stamps (destructible) – Deprecated Farm easter egg
     this.decorate(rnd, theme);
     this.ctx.putImageData(this.img, 0, 0);
@@ -843,6 +1021,79 @@ class Terrain {
     return this.h;
   }
 
+  // surfaces in one column: y of each solid pixel that has at least `clear` free pixels above it
+  surfacesAt(x, clear = 24) {
+    const out = [];
+    if (x < 0 || x >= this.w) return out;
+    let free = 0;
+    for (let y = 0; y < this.h; y++) {
+      if (this.solid(x, y)) { if (free >= clear) out.push(y); free = 0; }
+      else free++;
+    }
+    return out;
+  }
+
+  // shading + visual-only details (grass, cables, drips …): pixels with mask 0 are never solid
+  details(theme, s) {
+    const { w, h, mask, px } = this, P = theme.pattern;
+    // a) underside shading: darken solid pixels just above open space -> overhangs get volume
+    for (let x = 0; x < w; x++) {
+      let d = -1;
+      for (let y = h - 1; y >= 2; y--) {
+        const i = y * w + x;
+        if (!mask[i]) { d = 0; continue; }
+        if (d < 0) continue;
+        d++;
+        if (d > 9) { d = -1; continue; }
+        if (!mask[i - w] || !mask[i - 2 * w]) continue;   // keep the top edge bright on thin parts
+        const f = 0.52 + d * 0.05, p = px[i];
+        px[i] = rgb32(((p & 255) * f) | 0, (((p >> 8) & 255) * f) | 0, (((p >> 16) & 255) * f) | 0);
+      }
+    }
+    // b) theme details on top of surfaces and hanging below overhangs
+    const E = hexToRgb(theme.edge), T = hexToRgb(theme.top), TA = hexToRgb(theme.topAlt);
+    const put = (x, y, c) => { if (x >= 0 && x < w && y >= 0 && y < h && !mask[y * w + x]) px[y * w + x] = rgb32(c[0], c[1], c[2]); };
+    const FLOWERS = [[255, 210, 63], [255, 107, 107], [200, 140, 255], [255, 255, 255]];
+    const CABLES = [[59, 123, 217], [255, 210, 63], [217, 74, 74], [125, 255, 168]];
+    for (let x = 0; x < w; x++) {
+      for (let y = 1; y < h - 1; y++) {
+        const i = y * w + x;
+        if (!mask[i]) continue;
+        const upOpen = !mask[i - w], downOpen = !mask[i + w] && y < h - 30;
+        if (!upOpen && !downOpen) continue;
+        const r = hash2(x, y, s + 501), r2 = hash2(x, y, s + 502);
+        if (upOpen) {   // top surface pixel
+          if (P === 'soil') {
+            const len = r < 0.5 ? 1 + (r2 * 4 | 0) : 0;
+            for (let k = 1; k <= len; k++) put(x, y - k, k === len ? E : r2 > 0.5 ? T : TA);
+            if (r > 0.985) { put(x, y - 1, [46, 107, 42]); put(x, y - 2, [46, 107, 42]); put(x, y - 3, FLOWERS[r2 * 4 | 0]); }
+          } else if (P === 'tiles') {
+            if (r > 0.97) put(x, y - 1, r2 > 0.5 ? [140, 90, 50] : [230, 200, 120]);   // crumbs
+          } else if (P === 'code') {
+            if (r > 0.9) put(x, y - 1, [51, 255, 119]);
+          } else if (P === 'rack') {
+            if ((x & 31) === 0 && r > 0.4) { put(x, y - 1, [80, 90, 105]); put(x, y - 2, r2 > 0.85 ? [255, 75, 75] : [59, 255, 106]); }   // floor sensors
+          } else if (P === 'brick') {
+            if (r > 0.992) { put(x, y - 1, [230, 230, 240]); put(x + 1, y - 1, [230, 230, 240]); }   // paper sheets
+          }
+        }
+        if (downOpen) {   // underside pixel: hanging stuff
+          if (P === 'soil') {
+            if (r > 0.94) { const len = 2 + (r2 * 9 | 0); for (let k = 1; k <= len; k++) put(x, y + k, k > len - 2 ? [74, 50, 28] : [92, 62, 36]); }
+          } else if (P === 'rack') {
+            if (r > 0.95) { const len = 3 + (r2 * 12 | 0), c = CABLES[(r * 97 | 0) & 3]; for (let k = 1; k <= len; k++) put(x, y + k, c); }
+          } else if (P === 'code') {
+            if (r > 0.93) { const len = 3 + (r2 * 16 | 0); for (let k = 1; k <= len; k++) { const f = 1 - k / (len + 1); put(x, y + k, [20 * f | 0, 255 * f | 0, 90 * f | 0]); } }
+          } else if (P === 'tiles') {
+            if (r > 0.985) { const len = 2 + (r2 * 5 | 0); for (let k = 1; k <= len; k++) put(x, y + k, [107, 74, 42]); }   // coffee drips
+          } else if (P === 'brick') {
+            if (r > 0.993) { const len = 4 + (r2 * 10 | 0); for (let k = 1; k <= len; k++) put(x, y + k, [60, 60, 66]); put(x, y + len + 1, [255, 244, 196]); put(x, y + len + 2, [255, 244, 196]); }   // hanging lamps
+          }
+        }
+      }
+    }
+  }
+
   // draw a sprite with a callback onto a scratch canvas, then merge opaque pixels as solid terrain
   stamp(x, y, sw, sh, drawFn) {
     const c = document.createElement('canvas'); c.width = sw; c.height = sh;
@@ -862,13 +1113,16 @@ class Terrain {
     const place = (fn, sw, sh, tries = 40) => {
       for (let t = 0; t < tries; t++) {
         const x = (this.w * (0.08 + rnd() * 0.84)) | 0;
-        const yl = this.surfaceY(x), yr = this.surfaceY(x + sw - 1), ym = this.surfaceY(x + (sw >> 1));
+        const ss = this.surfacesAt(x + (sw >> 1), sh + 6);
+        if (!ss.length) continue;
+        const ym = ss[(rnd() * ss.length) | 0], yl = this.surfaceY(x, ym - 8), yr = this.surfaceY(x + sw - 1, ym - 8);
         if (ym >= this.devnullY - 40 || Math.abs(yl - yr) > 6 || Math.abs(yl - ym) > 6) continue;
         this.stamp(x, Math.min(yl, yr, ym) - sh + 2, sw, sh, fn);
         return;
       }
     };
-    for (const key of theme.deco) { const [sw, sh, fn] = DECO[key]; place(fn, sw, sh); }
+    const reps = Math.max(1, Math.round(this.w / 1300));   // bigger maps get more furniture
+    for (let k = 0; k < reps; k++) for (const key of theme.deco) { const [sw, sh, fn] = DECO[key]; place(fn, sw, sh); }
   }
 
   // Workaround: steel girder stamped into the terrain
@@ -903,7 +1157,11 @@ class Terrain {
         }
       }
     }
-    this.ctx.putImageData(this.img, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    // visual-only details (grass, cables …) next to the crater are blown away too
+    const fr = r + 16, fr2 = fr * fr;
+    const fx0 = Math.max(0, (cx - fr) | 0), fx1 = Math.min(w - 1, (cx + fr) | 0), fy0 = Math.max(0, (cy - fr) | 0), fy1 = Math.min(h - 1, (cy + fr) | 0);
+    for (let y = fy0; y <= fy1; y++) for (let x = fx0; x <= fx1; x++) { const i = y * w + x; if (!mask[i] && px[i] && (x - cx) ** 2 + (y - cy) ** 2 <= fr2) px[i] = 0; }
+    this.ctx.putImageData(this.img, 0, 0, fx0, fy0, fx1 - fx0 + 1, fy1 - fy0 + 1);
   }
 }
 
@@ -2185,10 +2443,10 @@ const UI = {
   drawHUD(g) {
     const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H, M = GAME.match;
     // top-left: build info + round
-    this.panel(g, 10, 10, 400, 44);
+    this.panel(g, 10, 10, 480, 44);
     this.text(g, `> v${VERSION} seed:${GAME.seed} map:${GAME.theme.name}`, 20, 28, { size: 13, color: '#7dffa8', shadow: false });
     const dl = GAME.deadline ? 'DEADLINE! /dev/null steigt' : `Deadline in ${M.deadlineRound - GAME.round + 1} Runde(n)`;
-    this.text(g, `Runde ${GAME.round}  ·  ${dl}`, 20, 46, { size: 12, color: GAME.deadline ? '#ff6b6b' : '#aaa', shadow: false });
+    this.text(g, `Runde ${GAME.round}  ·  ${WORLDGEN.label(GAME.terrain.world)}  ·  ${dl}`, 20, 46, { size: 12, color: GAME.deadline ? '#ff6b6b' : '#aaa', shadow: false });
     // top-center: Klimaanlage (wind, active in M3)
     this.panel(g, W / 2 - 120, 10, 240, 26);
     const w = GAME.wind;
@@ -2431,7 +2689,7 @@ const MENUS = {
       ? [{ team: 'backend', ctrl: null }, { team: 'frontend', ctrl: null }]
       : [{ team: 'backend', ctrl: null }, { team: 'frontend', ctrl: 'senior' }];
     void keys;
-    this.setup = { mode, slots, size: SETTINGS.devsPerTeam, seed: (Math.random() * 1e9) | 0, theme: 'random', ammo: SETTINGS.ammo };
+    this.setup = { mode, slots, size: SETTINGS.devsPerTeam, seed: (Math.random() * 1e9) | 0, theme: 'random', ammo: SETTINGS.ammo, world: WORLDGEN.defaults() };
   },
 
   startQuick() {
@@ -2440,7 +2698,7 @@ const MENUS = {
     this.launch({
       teams: ['backend', opp], devsPerTeam: 3, turnTime: 30, retreatTime: 3, deadlineRound: 5, deadlineRise: 34,
       ammo: SETTINGS.ammo, mines: 3, barrels: 3, crateChance: 0.6, windMax: 1, ai: { [opp]: 'senior' },
-      worldW: 1700, worldH: 1000, theme: 'random',
+      worldW: 1700, worldH: 1000, theme: 'random', world: WORLDGEN.defaults(),
     }, (Math.random() * 1e9) | 0);
   },
 
@@ -2449,8 +2707,8 @@ const MENUS = {
     for (const sl of S.slots) if (sl.ctrl) ai[sl.team] = sl.ctrl;
     this.launch({
       ...CONFIG.MATCH, teams: S.slots.map(s => s.team), devsPerTeam: S.size, turnTime: SETTINGS.turnTime,
-      deadlineRound: SETTINGS.deadlineRound, ammo: S.ammo, ai, theme: S.theme,
-      worldW: CONFIG.WORLD_W, worldH: CONFIG.WORLD_H,
+      deadlineRound: SETTINGS.deadlineRound, ammo: S.ammo, ai, theme: S.theme, world: { ...S.world },
+      worldW: WORLDGEN.sizes[S.world.size].w, worldH: WORLDGEN.sizes[S.world.size].h,
     }, S.seed);
   },
 
@@ -2483,9 +2741,8 @@ const MENUS = {
         if (S.slots.length < 4) it.push({ label: '+ team hinzufügen', desc: 'Bis zu 4 Teams.', act: () => this.addSlot() });
         if (S.slots.length > 2) it.push({ label: '- letztes team entfernen', act: () => { S.slots.pop(); this.sel = Math.min(this.sel, this.items().length - 1); } });
         it.push({ label: 'devs pro team', value: () => String(S.size), left: () => { S.size = clamp(S.size - 1, 3, 5); }, right: () => { S.size = clamp(S.size + 1, 3, 5); } });
-        it.push({ label: 'map-thema', value: () => S.theme === 'random' ? 'zufällig' : THEMES[S.theme].name, left: () => this.cycleTheme(-1), right: () => this.cycleTheme(1) });
-        it.push({ label: 'seed', value: () => this.edit && this.edit.key === 'seed' ? this.edit.buf + '█' : String(S.seed), desc: 'Enter: Seed eintippen. R: neuer Zufallsseed.',
-          act: () => this.startEdit({ key: 'seed', buf: '', max: 10, digits: true, done: v => { if (v) S.seed = parseInt(v, 10) >>> 0; } }, 'Seed (nur Ziffern):', String(S.seed)) });
+        it.push({ label: 'welt --generate', value: () => `${S.theme === 'random' ? 'Thema zufällig' : THEMES[S.theme].name} · ${S.world.layout === 'random' ? 'Form zufällig' : WORLDGEN.layouts[S.world.layout].name} · ${S.seed}  ›`,
+          desc: 'Weltgenerator: Thema, Form, Höhlen, Inseln, Gelände, Größe und Seed, mit Vorschau. R: neuer Zufallsseed.', act: () => { this.open('world'); } });
         it.push({ label: 'munition', value: () => ({ standard: 'Standard', infinite: '∞ für alle', crates: 'nur aus Kisten' })[S.ammo],
           left: () => this.cycleAmmo(-1), right: () => this.cycleAmmo(1) });
         it.push({ label: 'git push origin match', desc: 'Los geht\'s.', act: () => this.startSetup(), accent: true });
@@ -2522,6 +2779,28 @@ const MENUS = {
         return it;
       }
       case 'stats': return [{ label: 'cd ..', act: () => this.open('main') }];
+      case 'world': {
+        const W = S.world, cyc = (k, list, d) => { W[k] = this.nextOf(list, W[k], d); };
+        const lv = (k, names, desc) => ({ label: k === 'rough' ? 'gelände' : k === 'caves' ? 'höhlen' : 'inseln', value: () => names[W[k]], desc,
+          left: () => { W[k] = clamp(W[k] - 1, 0, 2); }, right: () => { W[k] = clamp(W[k] + 1, 0, 2); } });
+        const forms = ['random', ...Object.keys(WORLDGEN.layouts)], sizes = Object.keys(WORLDGEN.sizes);
+        return [
+          { label: 'thema', value: () => S.theme === 'random' ? 'zufällig' : THEMES[S.theme].name, desc: 'Optik der Welt: Büro, Serverraum, Kantine, Legacy-Code oder Wald.', left: () => this.cycleTheme(-1), right: () => this.cycleTheme(1) },
+          { label: 'form', value: () => W.layout === 'random' ? 'zufällig (aus dem Seed)' : WORLDGEN.layouts[W.layout].name,
+            desc: '', descFn: () => W.layout === 'random' ? 'Der Seed entscheidet, welche der 6 Formen es wird.' : WORLDGEN.layouts[W.layout].desc,
+            left: () => cyc('layout', forms, -1), right: () => cyc('layout', forms, 1) },
+          lv('caves', WORLDGEN.levels, 'Wie löchrig der Untergrund ist.'),
+          lv('islands', WORLDGEN.levels, 'Wie viele schwebende Inseln es gibt.'),
+          lv('rough', WORLDGEN.roughNames, 'Wie hoch die Hügel und Türme ausschlagen.'),
+          { label: 'größe', value: () => WORLDGEN.sizes[W.size].name, desc: 'Klein ist schnell und eng, groß lässt Platz für Taktik.', left: () => cyc('size', sizes, -1), right: () => cyc('size', sizes, 1) },
+          { label: 'seed', value: () => this.edit && this.edit.key === 'seed' ? this.edit.buf + '█' : String(S.seed), desc: 'Enter: Seed eintippen. Gleicher Seed + gleiche Einstellungen = gleiche Welt.',
+            act: () => this.startEdit({ key: 'seed', buf: '', max: 10, digits: true, done: v => { if (v) S.seed = parseInt(v, 10) >>> 0; } }, 'Seed (nur Ziffern):', String(S.seed)) },
+          { label: 'würfeln', desc: 'Neuer Seed, Einstellungen bleiben. (Taste R)', act: () => { S.seed = (Math.random() * 1e9) | 0; } },
+          { label: 'alles würfeln', desc: 'Zufälliges Thema, Form, Höhlen, Inseln, Gelände und Seed.', act: () => this.rollWorld() },
+          { label: 'git push origin match', desc: 'Mit dieser Welt starten.', act: () => this.startSetup(), accent: true },
+          { label: 'cd ..', act: () => this.open('setup') },
+        ];
+      }
     }
     return [];
   },
@@ -2534,6 +2813,39 @@ const MENUS = {
     S.slots[i].team = keys[k];
   },
   cycleCtrl(i, d) { const sl = this.setup.slots[i]; sl.ctrl = this.nextOf(CONTROLLERS, sl.ctrl, d); },
+  rollWorld() {
+    const S = this.setup, r = Math.random, L = Object.keys(WORLDGEN.layouts), T = Object.keys(THEMES);
+    S.theme = T[r() * T.length | 0];
+    S.world = { ...S.world, layout: L[r() * L.length | 0], caves: r() * 3 | 0, islands: r() * 3 | 0, rough: r() * 3 | 0 };
+    S.seed = (r() * 1e9) | 0;
+  },
+  // live preview of the world being configured (regenerated a few ticks after the last change)
+  preview: { key: '', want: '', stable: 0, terrain: null, theme: null },
+  updatePreview() {
+    const S = this.setup, P = this.preview;
+    const key = JSON.stringify([S.seed, S.theme, S.world]);
+    if (key !== P.want) { P.want = key; P.stable = 0; }
+    if (P.want === P.key || ++P.stable < 8) return;
+    const sz = WORLDGEN.sizes[S.world.size];
+    const tk = S.theme !== 'random' && THEMES[S.theme] ? S.theme : pick(Object.keys(THEMES), mulberry32(S.seed ^ 0x7E3));
+    if (!P.terrain || P.terrain.w !== sz.w || P.terrain.h !== sz.h) P.terrain = new Terrain(sz.w, sz.h);
+    P.theme = THEMES[tk];
+    P.terrain.generate(S.seed >>> 0, P.theme, S.world);
+    P.key = key;
+  },
+  renderPreview(g) {
+    const P = this.preview, x = 790, y = 196, w = 440;
+    if (!P.terrain) return;
+    const t = P.terrain, h = Math.round(w * t.h / t.w), th = P.theme;
+    const grad = g.createLinearGradient(0, y, 0, y + h); grad.addColorStop(0, th.wallTop); grad.addColorStop(1, th.wallBottom);
+    g.fillStyle = grad; g.fillRect(x, y, w, h);
+    g.imageSmoothingEnabled = true; g.drawImage(t.canvas, x, y, w, h); g.imageSmoothingEnabled = false;
+    const dy = y + Math.round(t.devnullY * h / t.h);
+    g.fillStyle = 'rgba(20,10,40,0.85)'; g.fillRect(x, dy, w, y + h - dy);
+    g.strokeStyle = P.key === P.want ? '#7dffa8' : '#4a5a6a'; g.lineWidth = 1; g.strokeRect(x - 0.5, y - 0.5, w + 1, h + 1);
+    UI.text(g, `${th.name} · ${WORLDGEN.label(t.world)}`, x, y + h + 18, { size: 13, color: '#9fd8ff', shadow: false });
+    if (P.key !== P.want) UI.text(g, 'generiere …', x + w - 4, y + h + 18, { size: 12, align: 'right', color: '#ffd23f', shadow: false });
+  },
   cycleTheme(d) { const S = this.setup; S.theme = this.nextOf(['random', ...Object.keys(THEMES)], S.theme, d); },
   cycleAmmo(d) { const S = this.setup; S.ammo = this.nextOf(['standard', 'infinite', 'crates'], S.ammo, d); },
   addSlot() {
@@ -2552,6 +2864,7 @@ const MENUS = {
 
   update() {
     this.t++;
+    if (this.screen === 'world') this.updatePreview();
     const I = INPUT, items = this.items();
     if (this.edit) {
       for (const ch of I.typed) {
@@ -2576,8 +2889,8 @@ const MENUS = {
     if (I.wasPressed('ArrowLeft') && cur.left) { cur.left(); AUDIO.blip(0.9); }
     if (I.wasPressed('ArrowRight') && cur.right) { cur.right(); AUDIO.blip(1.2); }
     if ((I.wasPressed('Enter') || I.wasPressed('NumpadEnter') || I.wasPressed('Space')) && (cur.act || cur.right)) { (cur.act || cur.right)(); AUDIO.blip(1.4); }
-    if (I.wasPressed('Backspace') && this.screen !== 'main') this.open('main');
-    if (this.screen === 'setup' && I.wasPressed('KeyR')) this.setup.seed = (Math.random() * 1e9) | 0;
+    if (I.wasPressed('Backspace') && this.screen !== 'main') this.open(this.screen === 'world' ? 'setup' : 'main');
+    if ((this.screen === 'setup' || this.screen === 'world') && I.wasPressed('KeyR')) this.setup.seed = (Math.random() * 1e9) | 0;
     // mouse
     const m = I.mouse;
     if (m.inside) items.forEach((it, i) => { const r = this.geom(i); if (m.x >= r.x && m.x < r.x + r.w && m.y >= r.y - 18 && m.y < r.y + 8 && performance.now() - m.moved < 50) this.sel = i; });
@@ -2624,11 +2937,12 @@ const MENUS = {
         UI.text(g, arrows, r.x + 420, r.y, { size: 16, color: it.color || (on ? '#fff' : '#9fd8ff'), shadow: false });
       }
     });
+    if (this.screen === 'world') this.renderPreview(g);
     const cur = items[this.sel];
     const footY = H - 60;
     g.fillStyle = '#0c1118'; g.fillRect(0, footY - 26, W, 86);
     if (this.msg) UI.text(g, this.msg, 120, footY, { size: 14, color: '#ffd23f', shadow: false });
-    else if (cur && cur.desc) UI.text(g, '# ' + cur.desc, 120, footY, { size: 14, color: '#8a9aaa', shadow: false });
+    else if (cur && (cur.descFn || cur.desc)) UI.text(g, '# ' + (cur.descFn ? cur.descFn() : cur.desc), 120, footY, { size: 14, color: '#8a9aaa', shadow: false });
     UI.text(g, TOUCH.active ? 'Tippen: wählen · links auf ‹ Wert › tippen: verringern, rechts: erhöhen · Ecke oben rechts: Vollbild' : '↑/↓ wählen · ←/→ ändern · Enter bestätigen · Backspace zurück · Esc: Boss-Taste', 120, footY + 28, { size: 12, color: '#4a5a6a', shadow: false });
   },
 
@@ -2772,14 +3086,15 @@ const GAME = {
     const saved = Storage.load(); saved.lastSeed = this.seed; Storage.save(saved);
     try {
       const aiStr = Object.entries(match.ai || {}).map(([k, v]) => k + ':' + v).join(',');
-      const h = `#seed=${this.seed}&teams=${match.teams.join(',')}&size=${match.devsPerTeam}` + (aiStr ? `&ai=${aiStr}` : '');
+      const wo = match.world || {}, wStr = wo.layout && wo.layout !== 'random' ? `&form=${wo.layout}` : '';
+      const h = `#seed=${this.seed}&teams=${match.teams.join(',')}&size=${match.devsPerTeam}` + (aiStr ? `&ai=${aiStr}` : '') + wStr;
       history.replaceState(null, '', h);
     } catch (e) { /* file:// may refuse */ }
     const tk = match.theme && THEMES[match.theme] ? match.theme : pick(Object.keys(THEMES), mulberry32(this.seed ^ 0x7E3));
     this.themeKey = tk; this.theme = THEMES[tk];
     const ww = match.worldW || CONFIG.WORLD_W, wh = match.worldH || CONFIG.WORLD_H;
     if (!this.terrain || this.terrain.w !== ww || this.terrain.h !== wh) this.terrain = new Terrain(ww, wh);
-    this.terrain.generate(this.seed, this.theme);
+    this.terrain.generate(this.seed, this.theme, match.world);
     this.events = []; this.matchTicks = 0; this.statsRecorded = false;
     this.terrain.devnullY = this.terrain.h - CONFIG.DEVNULL_OFFSET;
     this.projectiles = []; this.particles = []; this.floaters = []; this.banners = [];
@@ -2814,9 +3129,10 @@ const GAME = {
     const t = this.terrain;
     for (let tries = 0; tries < 300; tries++) {
       const x = Math.round(t.w * (0.08 + rnd() * 0.84));
-      let y = 0;
-      while (y < t.h && !t.solid(x, y)) y++;
-      if (y >= t.devnullY - 30 || t.solid(x - 6, y - 4) || t.solid(x + 6, y - 4)) continue;
+      const ss = t.surfacesAt(x, 24).filter(yy => yy < t.devnullY - 30);
+      if (!ss.length) continue;
+      const y = ss[(rnd() * ss.length) | 0];
+      if (t.solid(x - 6, y - 4) || t.solid(x + 6, y - 4)) continue;
       if (this.devs.some(o => Math.hypot(o.x - x, o.y - y) < minDist)) continue;
       if (this.props.some(o => Math.hypot(o.x - x, o.y - y) < 40)) continue;
       return { x, y };
@@ -2824,13 +3140,28 @@ const GAME = {
     return null;
   },
 
+  // where a Jira ticket falls from: the sky, or just below a cave ceiling
+  crateSpot() {
+    const t = this.terrain;
+    for (let k = 0; k < 40; k++) {
+      const x = Math.round(t.w * (0.1 + Math.random() * 0.8));
+      const ss = t.surfacesAt(x, 40).filter(yy => yy < t.devnullY - 30);
+      if (!ss.length) continue;
+      const sy = pick(ss);
+      let y = sy - 1;
+      while (y > 0 && !t.solid(x, y)) y--;
+      if (y <= 0 && [-10, 10].some(dx => t.surfacesAt(x + dx, 1)[0] !== t.surfaceY(x + dx) || t.surfaceY(x + dx) < 60)) continue;   // skylight too narrow
+      return { x, y: y <= 0 ? -30 : y + 16 };
+    }
+    return { x: t.w / 2, y: -30 };
+  },
   spawnDev(d, rnd = Math.random) {
     const t = this.terrain;
     for (let tries = 0; tries < 600; tries++) {
       const x = Math.round(t.w * (0.1 + rnd() * 0.8));
-      let y = 0;
-      while (y < t.h && !t.solid(x, y)) y++;
-      if (y >= t.devnullY - 30) continue;
+      const ss = t.surfacesAt(x, 30).filter(yy => yy < t.devnullY - 30);   // any surface, also below cave ceilings
+      if (!ss.length) continue;
+      const y = ss[(rnd() * ss.length) | 0];
       if (PHYSICS.bodyHits(t, x, y) || PHYSICS.bodyHits(t, x, y - 6)) continue;
       const minDist = tries < 400 ? 90 : 30;
       if (this.devs.some(o => o !== d && Math.hypot(o.x - x, o.y - y) < minDist)) continue;
@@ -2869,7 +3200,7 @@ const GAME = {
     // Jira-Tickets fall from the sky
     if (!first && Math.random() < this.match.crateChance && this.props.filter(p => p instanceof Crate).length < 6) {
       const r = Math.random(), type = r < 0.5 ? 'weapon' : r < 0.8 ? 'health' : 'utility';
-      this.props.push(new Crate(this.terrain.w * (0.1 + Math.random() * 0.8), -30, type));
+      const cs = this.crateSpot(); this.props.push(new Crate(cs.x, cs.y, type));
       this.banner(pick(QUIPS.crate), '#9fd8ff');
     }
     CAMERA.follow();
@@ -3494,6 +3825,7 @@ function frame(now) {
   if (teams.length >= 2) match.teams = [...new Set(teams)].slice(0, 4);
   const size = parseInt(params.get('size'), 10);
   if (size >= 1 && size <= 5) match.devsPerTeam = size;
+  if (WORLDGEN.layouts[params.get('form')]) match.world = { ...WORLDGEN.defaults(), layout: params.get('form') };
   match.ai = {};
   for (const part of (params.get('ai') || '').split(',')) { const [k, lv] = part.split(':'); if (TEAMS[k] && AI_LEVELS[lv || 'senior']) match.ai[k] = lv || 'senior'; }
   loadPersistent();
@@ -3502,7 +3834,7 @@ function frame(now) {
   // "#play" in the URL hash skips the menu (handy for testing); otherwise start in the terminal menu
   if (params.has('play')) MENUS.launch(match, seed); else APP.screen = 'menu';
   canvas.focus();
-  window.BlameGame = { MUSIC, ICONS, TOUCH, APP, MENUS, BOSS, SETTINGS, GAME, CONFIG, WEAPONS, TEAMS, THEMES, QUIPS, CAMERA, INPUT, AI, AI_LEVELS, Projectile, Mine, Barrel, Crate };  // debug handle
+  window.BlameGame = { WORLDGEN, MUSIC, ICONS, TOUCH, APP, MENUS, BOSS, SETTINGS, GAME, CONFIG, WEAPONS, TEAMS, THEMES, QUIPS, CAMERA, INPUT, AI, AI_LEVELS, Projectile, Mine, Barrel, Crate };  // debug handle
   requestAnimationFrame(frame);
 })();
 </script>

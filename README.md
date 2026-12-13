@@ -149,6 +149,32 @@ Die Maps werden prozedural aus einem Seed erzeugt. Der Seed wird angezeigt und l
 | **Kantine:** Kaffeemaschinen, Tabletts, Mikrowellen-Schlange ![Kantine](docs/screenshots/08-map-canteen.png) | **Legacy-Codebase:** Terrain aus verschachteltem Spaghetti-Code ![Legacy-Codebase](docs/screenshots/09-map-legacy.png) |
 | **Rechenzentrum im Wald:** mit Grüßen von der Deprecated Farm ![Rechenzentrum im Wald](docs/screenshots/10-map-forest.png) | |
 
+### Kartenformen
+
+Unabhängig vom Thema hat jede Karte eine von sechs Formen:
+
+| Form | Beschreibung |
+|---|---|
+| **Burndown-Hügel** | Klassisches Hügelland mit Höhlen und schwebenden Schreibtisch-Inseln |
+| **Microservices** | Lauter kleine Inseln über /dev/null. Jede deployt für sich, keine redet mit der anderen. |
+| **Tech-Debt-Höhle** | Eine Decke über allem, Tropfsteine und Säulen. Oberlichter lassen Luftschläge und Kisten durch. |
+| **Abteilungs-Silos** | Steile Türme mit flachen Dächern, dazwischen Abgründe und wackelige Brücken |
+| **Kommunikationsgraben** | Zwei Hochplateaus, dazwischen eine tiefe Schlucht, manchmal mit Felsbogen |
+| **Hierarchie-Pyramide** | Ein Berg aus Treppenstufen. Ganz oben sitzt die Geschäftsführung. |
+
+| | |
+|---|---|
+| ![Microservices](docs/screenshots/16-form-islands.png) | ![Tech-Debt-Höhle](docs/screenshots/17-form-cave.png) |
+| ![Abteilungs-Silos](docs/screenshots/18-form-towers.png) | ![Hierarchie-Pyramide](docs/screenshots/19-form-pyramid.png) |
+
+### Weltgenerator
+
+Im Match-Setup öffnet `welt --generate` den Weltgenerator mit Live-Vorschau. Einstellbar sind Thema, Form, Höhlen (wenig, normal, viele), Inseln, Gelände (flach, normal, wild), Größe (klein, normal, groß) und der Seed. **würfeln** (oder Taste R) zieht einen neuen Seed, **alles würfeln** würfelt alle Einstellungen. Gleicher Seed und gleiche Einstellungen ergeben immer dieselbe Welt.
+
+Gras, hängende Kabel, Code-Tropfen und Kaffeeflecken sind reine Optik. Möbel und Deko sind dagegen echtes, zerstörbares Terrain.
+
+![Weltgenerator](docs/screenshots/15-weltgenerator.png)
+
 ## Postmortem-Bericht
 
 Am Ende schreibt das Siegerteam den Bericht. Er enthält die Root Cause (das Verliererteam), eine Timeline, den MVP, den Meister im Schaden, den peinlichsten Selbstabschuss und Action Items, die garantiert nie umgesetzt werden.
@@ -171,6 +197,6 @@ Im Hauptmenü lohnt es sich außerdem, ein paar Wörter zu tippen, zum Beispiel 
 - Der Code ist in kommentierte Abschnitte gegliedert: CONFIG → UTILS → AUDIO → INPUT → TERRAIN → PHYSICS → ENTITIES → WEAPONS → AI → CAMERA → UI → MENUS → GAME STATE → MAIN LOOP.
 - Waffen, Teams, Sprüche und Map-Themen liegen als Datenobjekte vor und lassen sich leicht erweitern.
 
-URL-Optionen zum Testen: `blame-game.html#seed=123&teams=backend,qa&size=4&ai=qa:staff&play` (`play` überspringt das Menü).
+URL-Optionen zum Testen: `blame-game.html#seed=123&teams=backend,qa&size=4&ai=qa:staff&play` (`play` überspringt das Menü, `&form=cave` erzwingt eine Kartenform: hills, islands, cave, towers, canyon, pyramid).
 
 Version und Changelog stehen als Kommentar oben in der Datei.
