@@ -120,6 +120,15 @@ Im Hochformat erscheint ein Hinweis zum Drehen. Beim ersten Tippen schaltet das 
 | Homeoffice | Teleport | Zielpunkt per Klick |
 | Bin im Meeting | Zug aussetzen | – |
 | Kündigung | Aufgeben | Weiße Fahne: „Neue Herausforderung gesucht“ |
+| Auto-Deploy | Lenkrakete | Ziel anklicken, die Rakete steigt auf und steuert selbst ins Ziel |
+| Senior Rubber Duck | gelenkte Ente | Fliegt mit Umhang los, ←/→ lenken, Leertaste: explodiert |
+| Merge-Konflikt | Giftgas | Giftwolke: Vergiftete verlieren am Rundenende 5 Nerven, bis eine Kaffeepause hilft |
+| Allen antworten | Giftangriff | 4 Mails regnen auf das Ziel und vergiften alle in der Nähe |
+| Cronjob | Selbstschussanlage | Bot, der zwischen den Zügen 3-mal auf den nächsten sichtbaren Gegner schießt |
+| Spam-Mail | MP | Feuerstoß aus 12 Mails, streut etwas |
+| Rage-Quit-Uppercut | Feuerfaust | Springt hoch und wirft alle direkt davor in die Luft |
+| Burnout-Ball | Feuerball | Fliegt kurz und gerade, trifft hart und schleudert weit |
+| Anstupsen | Schubs | Kleiner Schubs ohne Schaden, ideal an Kanten |
 
 ![Feuer und rm -rf](docs/screenshots/11-feuer-und-rm-rf.png)
 

@@ -3,9 +3,16 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 1.4.0
+  VERSION: 1.5.0
 
   CHANGELOG
+  1.5.0 – Neue Waffen:
+    - Auto-Deploy (Lenkrakete per Klick), Senior Rubber Duck (fliegt, ←/→ lenken)
+    - Merge-Konflikt (Giftwolke) und Allen antworten (Mail-Regen mit Gift): Vergiftete verlieren
+      am Rundenende 5 Nerven (nie unter 1), eine Kaffeepause löst den Konflikt
+    - Cronjob: Bot, der zwischen den Zügen 3-mal auf den nächsten sichtbaren Gegner schießt
+    - Nahkampf-Set: Spam-Mail (Feuerstoß), Rage-Quit-Uppercut, Burnout-Ball, Anstupsen
+    - Waffenmenü mit 6 Spalten, Pixel-Icons für alle neuen Waffen
   1.4.0 – Schema-Editor, Fort-Modus, Karriereleiter:
     - Schema-Editor (schema --edit, im Setup und in config): Zugzeit, Rückzug, Start-Nerven,
       Deadline-Runde und -Flut, Kistenrate, Minen, Server-Racks, Klimaanlage, Fallschaden,
@@ -141,7 +148,7 @@
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -642,16 +649,16 @@ const TOUCH = {
     B.push({ id: 'down', key: 'ArrowDown', x: 134, y: 610, r: 36, label: '▼' });
     // actions (right)
     const w = GAME.weapon();
-    B.push({ id: 'menu', key: 'Tab', x: 1196, y: 430, r: 36, label: GAME.menuOpen ? 'ZU' : 'WAFFEN' });
-    if (GAME.menuOpen) { B.push({ id: 'jump', key: 'Enter', x: 1176, y: 570, r: 50, label: 'WÄHLEN' }); return B; }
+    B.push({ id: 'menu', key: 'Tab', x: 1200, y: 484, r: 32, label: GAME.menuOpen ? 'ZU' : 'WAFFEN' });
+    if (GAME.menuOpen) { B.push({ id: 'jump', key: 'Enter', x: 1176, y: 590, r: 50, label: 'WÄHLEN' }); return B; }
     if (w.mode === 'target') {
       const ok = this.target && GAME.canFire(w);
-      B.push({ id: 'fire', x: 1176, y: 560, r: 58, label: ok ? 'BESTÄTIGEN' : 'ZIEL TIPPEN', small: true, dim: !ok,
+      B.push({ id: 'fire', x: 1176, y: 586, r: 54, label: ok ? 'BESTÄTIGEN' : 'ZIEL TIPPEN', small: true, dim: !ok,
         action: () => { if (ok) INPUT.clicks.push({ x: this.target.x - CAMERA.x, y: this.target.y - CAMERA.y, button: 0, touch: true }); this.target = null; } });
-    } else B.push({ id: 'fire', key: 'Space', x: 1176, y: 560, r: 58, label: w.mode === 'charge' ? 'FEUER' : 'FEUER' });
-    B.push({ id: 'jump', key: 'Enter', x: 1050, y: 636, r: 38, label: 'SPRUNG' });
-    B.push({ id: 'flip', key: 'Backspace', x: 1040, y: 524, r: 32, label: 'SALTO' });
-    if (w.fuse && GAME.canFire(w)) B.push({ id: 'fuse', x: 1080, y: 430, r: 30, label: `${GAME.fuse}s`, action: () => { INPUT.pressed.add('Digit' + (GAME.fuse % 5 + 1)); } });
+    } else B.push({ id: 'fire', key: 'Space', x: 1176, y: 586, r: 54, label: w.mode === 'charge' ? 'FEUER' : 'FEUER' });
+    B.push({ id: 'jump', key: 'Enter', x: 1050, y: 646, r: 36, label: 'SPRUNG' });
+    B.push({ id: 'flip', key: 'Backspace', x: 1046, y: 548, r: 30, label: 'SALTO' });
+    if (w.fuse && GAME.canFire(w)) B.push({ id: 'fuse', x: 1090, y: 470, r: 28, label: `${GAME.fuse}s`, action: () => { INPUT.pressed.add('Digit' + (GAME.fuse % 5 + 1)); } });
     return B;
   },
 
@@ -1609,6 +1616,8 @@ class Projectile {
     this.expl = o.explosion || w.explosion;
     this.gravity = o.gravity ?? w.gravity ?? 1;
     this.hitDevs = o.hitDevs ?? (this.bounce === 0 && this.kind !== 'monolith');
+    this.target = o.target || null;                  // homing (Auto-Deploy)
+    this.life = o.life || 0;                         // straight shots fizzle after this many ticks
   }
   update(t) {
     this.age++;
@@ -1618,8 +1627,21 @@ class Projectile {
       if (this.kind === 'dynamite' && this.age % 4 === 0) GAME.particle({ x: this.x + 2, y: this.y - 8, vx: (Math.random() - 0.5), vy: -1, life: 10, size: 2, color: '#ffd23f', kind: 'fire' });
       if (this.fuse <= 0) return this.detonate();
     }
-    this.vy = Math.min(this.vy + CONFIG.GRAVITY * this.gravity, 16);
-    if (this.wind) this.vx += GAME.wind * CONFIG.WIND_ACCEL;
+    if (this.life && this.age > this.life) {
+      this.dead = true;
+      for (let i = 0; i < 8; i++) GAME.particle({ x: this.x, y: this.y, vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, life: 18, size: 3, color: '#ff8c1a', kind: 'fire' });
+      return;
+    }
+    if (this.target && this.age > 16 && this.age < 420) {
+      // steer towards the target point, ignore gravity and wind
+      const want = Math.atan2(this.target.y - this.y, this.target.x - this.x), cur = Math.atan2(this.vy, this.vx);
+      let diff = want - cur; while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2;
+      const na = cur + clamp(diff, -0.1, 0.1), sp = Math.min(8.5, Math.hypot(this.vx, this.vy) + 0.2);
+      this.vx = Math.cos(na) * sp; this.vy = Math.sin(na) * sp;
+    } else {
+      this.vy = Math.min(this.vy + CONFIG.GRAVITY * this.gravity, 16);
+      if (this.wind) this.vx += GAME.wind * CONFIG.WIND_ACCEL;
+    }
     this.spin += this.vx * 0.08;
     const n = Math.max(1, Math.ceil(Math.hypot(this.vx, this.vy)));
     const sx = this.vx / n, sy = this.vy / n;
@@ -1655,10 +1677,10 @@ class Projectile {
     const x = Math.round(this.x), y = Math.round(this.y);
     g.save(); g.translate(x, y);
     switch (this.kind) {
-      case 'rocket': {
+      case 'rocket': case 'homing': {
         g.rotate(Math.atan2(this.vy, this.vx));
         g.fillStyle = '#d8dde6'; g.fillRect(-7, -2, 10, 4);
-        g.fillStyle = '#f05a28'; g.fillRect(3, -2, 3, 4); g.fillRect(-8, -3, 2, 6);
+        g.fillStyle = this.kind === 'homing' ? '#3fe0e0' : '#f05a28'; g.fillRect(3, -2, 3, 4); g.fillRect(-8, -3, 2, 6);
         g.fillStyle = (this.age >> 1) & 1 ? '#ffd23f' : '#ff7a1a'; g.fillRect(-11, -1, 3, 2);
         break;
       }
@@ -1670,6 +1692,18 @@ class Projectile {
         g.fillStyle = col; g.fillRect(-s, -s, s * 2, s * 2);
         if (this.kind === 'holy') { g.fillStyle = '#fff'; g.fillRect(-1, -4, 2, 8); g.fillRect(-3, -2, 6, 2); }
         if (this.kind === 'flame') { g.fillStyle = '#ffd23f'; g.fillRect(-1, -6, 2, 3); }
+        break;
+      }
+      case 'gas':
+        g.rotate(this.spin); g.fillStyle = '#111'; g.fillRect(-4, -5, 8, 10); g.fillStyle = '#9be564'; g.fillRect(-3, -4, 6, 8); g.fillStyle = '#111'; g.fillRect(-1, -2, 2, 2);
+        break;
+      case 'mail':
+        g.rotate(Math.atan2(this.vy, this.vx) * 0.3); g.fillStyle = '#f2f2f2'; g.fillRect(-6, -4, 12, 8); g.fillStyle = '#7fd65a'; g.fillRect(-6, -4, 12, 1); g.fillRect(-1, -2, 2, 2);
+        break;
+      case 'fireball': {
+        const fl = (this.age >> 1) & 1;
+        g.fillStyle = '#ff4b1a'; g.beginPath(); g.arc(0, 0, 6 + fl, 0, 7); g.fill(); g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(0, 0, 3, 0, 7); g.fill();
+        if (this.age % 2 === 0) GAME.particle({ x: this.x, y: this.y, vx: -this.vx * 0.1, vy: -0.3, life: 14, size: 3, color: '#ff8c1a', kind: 'fire' });
         break;
       }
       case 'dynamite':
@@ -1745,6 +1779,7 @@ class Crate extends Prop {
     const tm = GAME.teamOf(d);
     if (this.type === 'health') {
       d.nerves = Math.min(d.nerves + 25, GAME.deadline ? 26 : 999);
+      if (d.poison) { d.poison = false; GAME.floater(d.x, d.y - 56, 'Konflikt gelöst', '#9be564', 12); }
       GAME.floater(d.x, d.y - 40, 'Kaffeepause +25', '#e0b070'); d.say(pick(QUIPS.coffee));
     } else {
       const pool = Object.values(WEAPONS).filter(w => (this.type === 'utility') === !!w.cratePool && w.crate);
@@ -1869,6 +1904,85 @@ class Duck {
   pos() { return { x: this.x, y: this.y }; }
 }
 
+// Senior Rubber Duck: flies, steerable with left/right
+class SeniorDuck {
+  constructor(owner, x, y, dir) { Object.assign(this, { owner, x, y, ang: dir > 0 ? -0.5 : Math.PI + 0.5, life: 540, dead: false, blocking: true, focus: true, age: 0 }); }
+  update(t) {
+    this.age++;
+    const c = GAME.ctl;
+    if (--this.life <= 0 || (c && (c.firePressed || c.click) && this.age > 10)) return this.boom();
+    if (c && c.left) this.ang -= 0.065;
+    if (c && c.right) this.ang += 0.065;
+    const sp = 4.2;
+    for (let i = 0; i < 4; i++) {
+      this.x += Math.cos(this.ang) * sp / 4; this.y += Math.sin(this.ang) * sp / 4 + 0.02;
+      if (t.solid(this.x, this.y) || GAME.devs.some(d => !d.dead && d !== this.owner && PHYSICS.pointInDev(d, this.x, this.y, 2))) return this.boom();
+    }
+    if (this.age % 3 === 0) GAME.particle({ x: this.x, y: this.y, vx: 0, vy: 0.2, life: 25, size: 2, color: '#ffffff', kind: 'smoke' });
+    if (this.y > t.devnullY) { this.dead = true; GAME.devnullSplash(this.x); AUDIO.quack(); }
+    if (this.x < -200 || this.x > t.w + 200 || this.y < -900) { this.dead = true; }
+  }
+  boom() { this.dead = true; AUDIO.quack(); GAME.explode(this.x, this.y, 64, 65, 9, this.owner); }
+  draw(g) {
+    const x = Math.round(this.x), y = Math.round(this.y), right = Math.cos(this.ang) >= 0;
+    g.save(); g.translate(x, y); g.rotate(right ? this.ang : this.ang - Math.PI); g.scale(right ? 1 : -1, 1);
+    g.fillStyle = '#c4161c'; g.fillRect(-12, -6 + ((this.age >> 2) & 1), 7, 6);   // cape
+    g.fillStyle = '#111'; g.fillRect(-6, -5, 12, 8);
+    g.fillStyle = '#ffd23f'; g.fillRect(-5, -4, 10, 6); g.fillRect(1, -8, 5, 5);
+    g.fillStyle = '#ff8c1a'; g.fillRect(6, -6, 3, 2);
+    g.fillStyle = '#111'; g.fillRect(3, -7, 3, 1);   // senior glasses
+    g.restore();
+  }
+  pos() { return { x: this.x, y: this.y }; }
+}
+
+// Merge-Konflikt: a green cloud that poisons devs inside
+class GasCloud {
+  constructor(x, y, owner, r) { Object.assign(this, { x, y, owner, r, ticks: 150, dead: false, blocking: true, focus: false }); AUDIO.tone(140, 0.4, 'sawtooth', 0.05, 90); }
+  update() {
+    this.x += GAME.wind * 0.35;
+    const rr = this.r * (0.6 + 0.4 * (1 - this.ticks / 150));
+    if (this.ticks % 2 === 0) GAME.particle({ x: this.x + (Math.random() - 0.5) * rr * 1.6, y: this.y + (Math.random() - 0.5) * rr, vx: (Math.random() - 0.5) * 0.4, vy: -0.15, life: 50, size: 6, color: '#7fd65a', kind: 'smoke' });
+    for (const d of GAME.devs) if (!d.dead && !d.poison && Math.hypot(d.x - this.x, d.y - 9 - this.y) < rr) {
+      d.poison = true; GAME.floater(d.x, d.y - 40, 'CONFLICT (content)', '#9be564', 12); d.say(pick(['<<<<<<< HEAD', 'Wer hat das gemergt?!', 'Mir ist schlecht.']));
+    }
+    if (--this.ticks <= 0) this.dead = true;
+  }
+  draw(g) { g.globalAlpha = 0.18 * Math.min(1, this.ticks / 40); g.fillStyle = '#7fd65a'; g.beginPath(); g.arc(this.x, this.y, this.r, 0, 7); g.fill(); g.globalAlpha = 1; }
+}
+
+// Cronjob: a little bot that shoots between turns (3 runs)
+class Cronjob extends Prop {
+  constructor(x, y, teamKey) { super(x, y, 6, 16); this.teamKey = teamKey; this.runs = 3; this.flash = 0; }
+  update(t) { this.physics(t); if (this.flash > 0) this.flash--; }
+  onExplosion(x, y, r, dmg) { if (dmg > 6) GAME.later(3, () => { if (!this.dead) { this.dead = true; GAME.explode(this.x, this.y - 8, 18, 10, 3, null); GAME.floater(this.x, this.y - 30, 'Cronjob: Exit 137', '#7fd6ff', 12); } }); }
+  // fire once at the nearest visible enemy; returns true if it shot
+  run() {
+    if (this.dead || !this.grounded) return false;
+    const sx = this.x, sy = this.y - 14;
+    const targets = GAME.devs.filter(d => !d.dead && d.teamKey !== this.teamKey).sort((a, b) => Math.hypot(a.x - sx, a.y - sy) - Math.hypot(b.x - sx, b.y - sy));
+    for (const d of targets) {
+      const dx = d.x - sx, dy = d.y - 9 - sy, L = Math.hypot(dx, dy);
+      if (L > 520) break;
+      const hit = raycast(GAME.terrain, sx, sy, dx / L, dy / L, L + 10, null);
+      if (!hit || hit.dev !== d) continue;
+      GAME.effects.push(new Tracer(sx, sy, hit.x, hit.y)); this.flash = 12;
+      GAME.explode(hit.x, hit.y, 10, 18, 3.5, null);
+      GAME.floater(sx, sy - 22, `cron: run ${4 - this.runs}/3`, '#7fd6ff', 11); AUDIO.shot();
+      if (--this.runs <= 0) GAME.later(30, () => { this.dead = true; GAME.floater(this.x, this.y - 30, 'Cronjob deaktiviert', '#aaa', 12); });
+      return true;
+    }
+    return false;
+  }
+  draw(g) {
+    const x = Math.round(this.x), y = Math.round(this.y), col = TEAMS[this.teamKey] ? TEAMS[this.teamKey].color : '#7fd6ff';
+    g.fillStyle = '#1b1e25'; g.fillRect(x - 6, y - 16, 12, 16); g.fillStyle = '#2a2e38'; g.fillRect(x - 5, y - 15, 10, 9);
+    g.fillStyle = this.flash ? '#ffd23f' : '#3bff6a'; g.fillRect(x - 3, y - 13, 2, 2); g.fillRect(x + 1, y - 13, 2, 2);
+    g.fillStyle = col; g.fillRect(x - 6, y - 4, 12, 2); g.fillStyle = '#9aa6b2'; g.fillRect(x - 1, y - 21, 2, 5);
+    g.fillStyle = '#7fd6ff'; UI.text(g, '* * *', x, y - 24, { size: 8, align: 'center', color: '#7fd6ff', shadow: false });
+  }
+}
+
 class Quake {
   constructor() { this.ticks = 240; this.dead = false; this.blocking = true; this.focus = false; AUDIO.rumble(); }
   update() {
@@ -1914,6 +2028,7 @@ function raycast(t, x, y, dx, dy, maxLen, ignore = null) {
 const SUB = {   // sub-munitions
   cluster: { proj: 'cluster', explosion: { radius: 22, damage: 22, knock: 3.5 } },
   bomb:    { proj: 'bomb', wind: true, explosion: { radius: 32, damage: 30, knock: 5 } },
+  mail:    { proj: 'mail', wind: false, explosion: { radius: 14, damage: 8, knock: 2 }, onExplode(p) { GAME.effects.push(new GasCloud(p.x, p.y - 6, p.owner, 55)); } },
 };
 function throwFrom(dev, power, maxSpeed) {
   const a = dev.aimVec(), sp = Math.max(1.5, maxSpeed * power);
@@ -2087,6 +2202,93 @@ const WEAPONS = {
     mode: 'instant', aim: false, endsTurn: true, ammo: Infinity, crate: false,
     fire(dev) { dev.say('Bin im Meeting.'); },
   },
+  // ---- v1.5.0 ----
+  autodeploy: {
+    name: 'Auto-Deploy', origin: 'Lenkrakete', abbr: 'AUTO', color: '#3fe0e0', desc: 'Ziel anklicken. Die Rakete steigt auf und deployt sich selbst ins Ziel.',
+    mode: 'target', ammo: 1, crate: true, trail: true, proj: 'homing',
+    explosion: { radius: 46, damage: 50, knock: 7.5 },
+    fire(dev, { target }) {
+      const sx = Math.sign(target.x - dev.x) || dev.facing;   // launch almost straight up, then home in
+      GAME.addProjectile(new Projectile(this, dev, dev.x + sx * 4, dev.y - 20, sx * 0.8, -6.5, { target: { x: target.x, y: target.y }, hitDevs: true }));
+      GAME.floater(dev.x, dev.y - 40, 'Pipeline läuft …', '#9ff0f0', 12); AUDIO.launch();
+    },
+  },
+  seniorduck: {
+    name: 'Senior Rubber Duck', origin: 'gelenkte Ente', abbr: 'SDUCK', color: '#ffb03b', desc: 'Fliegt los. ←/→ lenken, Leertaste: explodiert.',
+    mode: 'instant', aim: false, ammo: 1, crate: true,
+    fire(dev) { GAME.effects.push(new SeniorDuck(dev, dev.x + dev.facing * 8, dev.y - 12, dev.facing)); AUDIO.quack(); dev.say('Sie hat 20 Jahre Erfahrung.'); },
+  },
+  mergekonflikt: {
+    name: 'Merge-Konflikt', origin: 'Giftgas', abbr: 'CONFL', color: '#9be564', desc: 'Giftwolke. Betroffene verlieren jede Runde 5 Nerven, bis eine Kaffeepause hilft.',
+    mode: 'charge', aim: true, ammo: 2, crate: true, proj: 'gas', bounce: 0.35,
+    maxSpeed: 12, explosion: { radius: 12, damage: 5, knock: 1 },
+    fire(dev, { power }) { const s = throwFrom(dev, power, this.maxSpeed); GAME.addProjectile(new Projectile(this, dev, s.x, s.y, s.vx, s.vy, { fuse: 150 })); AUDIO.throw(); },
+    onExplode(p) { GAME.effects.push(new GasCloud(p.x, p.y - 6, p.owner, 70)); },
+  },
+  replyall: {
+    name: 'Allen antworten', origin: 'Giftangriff', abbr: 'R-ALL', color: '#7fd65a', desc: 'Ziel per Klick: 4 Mails regnen herab und vergiften alle in der Nähe.',
+    mode: 'target', ammo: 1, crate: true,
+    fire(dev, { target }) {
+      const dir = dev.facing;
+      const fall = (-2 + Math.sqrt(4 + 2 * CONFIG.GRAVITY * (target.y + 80))) / CONFIG.GRAVITY;   // ticks until the mails reach the target height
+      for (let i = 0; i < 4; i++) GAME.addProjectile(new Projectile(SUB.mail, dev, target.x - dir * 3 * fall + (i - 1.5) * 30, -80, dir * 3, 2, { hitDevs: true }));
+      GAME.floater(dev.x, dev.y - 40, 'RE: RE: RE: AW: Wichtig!!', '#c8f0a8', 13); AUDIO.whistle();
+    },
+  },
+  cronjob: {
+    name: 'Cronjob', origin: 'Selbstschussanlage', abbr: 'CRON', color: '#7fd6ff', desc: 'Stellt einen Bot auf. Zwischen den Zügen schießt er 3-mal auf den nächsten Gegner.',
+    mode: 'instant', aim: false, retreatNow: true, ammo: 1, crate: true,
+    fire(dev) {
+      const t = GAME.terrain, free = x => !t.solid(x, dev.y - 16) && !t.solid(x - 5, dev.y - 16) && !t.solid(x + 5, dev.y - 16);
+      const x = [14, 9, -12, 0].map(o => Math.round(dev.x + dev.facing * o)).find(free);
+      if (x === undefined) { GAME.floater(dev.x, dev.y - 40, 'Kein Platz für den Server.', '#ff8a8a', 12); return false; }
+      GAME.props.push(new Cronjob(x, dev.y - 16, dev.teamKey)); AUDIO.thwack(true); dev.say('*/5 * * * * blame.sh');
+    },
+  },
+  spammail: {
+    name: 'Spam-Mail', origin: 'MP', abbr: 'SPAM', color: '#e6e6e6', desc: 'Feuerstoß aus 12 Mails, streut etwas.',
+    mode: 'instant', aim: true, ammo: 3, crate: true,
+    fire(dev) {
+      for (let i = 0; i < 12; i++) GAME.later(i * 4, () => {
+        if (dev.dead) return;
+        const a0 = dev.aimVec(), ang = Math.atan2(a0.y, a0.x) + (Math.random() - 0.5) * 0.12, a = { x: Math.cos(ang), y: Math.sin(ang) }, h = dev.hand();
+        const hit = raycast(GAME.terrain, h.x + a.x * 8, h.y + a.y * 8, a.x, a.y, 700, dev);
+        const end = hit || { x: h.x + a.x * 700, y: h.y + a.y * 700 };
+        GAME.effects.push(new Tracer(h.x + a.x * 10, h.y + a.y * 10, end.x, end.y));
+        if (hit) GAME.explode(hit.x, hit.y, 6, 5, 1.6, dev);
+        AUDIO.tone(900 + Math.random() * 200, 0.03, 'square', 0.03);
+      });
+    },
+  },
+  rageuppercut: {
+    name: 'Rage-Quit-Uppercut', origin: 'Feuerfaust', abbr: 'RAGE', color: '#ff6a1a', desc: 'Springt mit erhobener Faust hoch und wirft alle davor in die Luft.',
+    mode: 'instant', aim: false, ammo: 2, crate: true,
+    fire(dev) {
+      const px = dev.x + dev.facing * 8, py = dev.y - 9;
+      GAME.lastAttacker = dev;
+      for (const o of GAME.devs) if (o !== dev && !o.dead && Math.abs(o.x - px) < 16 && Math.abs(o.y - 9 - py) < 22) { o.launch(dev.facing * 1.8, -9.5, 'knock'); o.hurt(30, 'hit'); }
+      GAME.lastAttacker = null;
+      for (let k = 1; k < 6; k++) GAME.terrain.carve(dev.x + dev.facing * 3, dev.y - 10 - k * 12, 8);
+      dev.launch(dev.facing * 0.4, -7.5, 'knock');
+      for (let i = 0; i < 14; i++) GAME.particle({ x: dev.x, y: dev.y - 10 - i * 4, vx: (Math.random() - 0.5) * 2, vy: -1, life: 20, size: 3, color: i % 2 ? '#ffd23f' : '#ff6a1a', kind: 'fire' });
+      GAME.floater(dev.x, dev.y - 44, 'ICH KÜNDIGE!', '#ffb08a', 14); AUDIO.thwack(true);
+    },
+  },
+  burnoutball: {
+    name: 'Burnout-Ball', origin: 'Feuerball', abbr: 'BURN', color: '#ff4b1a', desc: 'Fliegt gerade und kurz, trifft hart und schleudert weit.',
+    mode: 'instant', aim: true, ammo: 2, crate: true, proj: 'fireball',
+    explosion: { radius: 14, damage: 30, knock: 9 },
+    fire(dev) { const a = dev.aimVec(), h = dev.hand(); GAME.addProjectile(new Projectile(this, dev, h.x + a.x * 8, h.y + a.y * 8, a.x * 6, a.y * 6, { gravity: 0, life: 50, hitDevs: true })); AUDIO.launch(); },
+  },
+  anstupsen: {
+    name: 'Anstupsen', origin: 'Schubs', abbr: 'PING', color: '#bbbbbb', desc: 'Kleiner Schubs ohne Schaden. Ideal an Kanten.',
+    mode: 'instant', aim: false, ammo: Infinity, crate: false,
+    fire(dev) {
+      let any = false;
+      for (const o of GAME.devs) if (o !== dev && !o.dead && Math.abs(o.x - (dev.x + dev.facing * 10)) < 10 && Math.abs(o.y - dev.y) < 14) { o.launch(dev.facing * 2.4, -1.6, 'knock'); any = true; }
+      GAME.floater(dev.x, dev.y - 40, any ? '*anstups* Hast du kurz?' : 'ping: keine Antwort', '#ddd', 12); AUDIO.thwack(any);
+    },
+  },
   kuendigung: {
     name: 'Kündigung', origin: 'Aufgeben', abbr: 'QUIT', color: '#eee', desc: 'Das Team gibt auf.',
     mode: 'instant', aim: false, endsTurn: true, ammo: Infinity, crate: false,
@@ -2096,9 +2298,10 @@ const WEAPONS = {
 for (const [k, w] of Object.entries(WEAPONS)) w.key = k;
 // menu layout (rows)
 const WEAPON_GRID = [
-  ['gitpush', 'merge', 'forkbomb', 'rmrf', 'flamewar'],
-  ['hotfix', 'forcepush', 'refactoring', 'duck', 'breaking'],
-  ['airstrike', 'monolith', 'reorg', 'legacy', 'deepdive'],
+  ['gitpush', 'merge', 'forkbomb', 'rmrf', 'flamewar', 'autodeploy'],
+  ['hotfix', 'forcepush', 'refactoring', 'duck', 'seniorduck', 'breaking'],
+  ['airstrike', 'monolith', 'reorg', 'mergekonflikt', 'replyall', 'legacy'],
+  ['spammail', 'rageuppercut', 'burnoutball', 'anstupsen', 'cronjob', 'deepdive'],
   ['grep', 'workaround', 'lankabel', 'kaffee', 'homeoffice'],
   ['meeting', 'kuendigung'],
 ];
@@ -2133,6 +2336,15 @@ const ICONS = {
   homeoffice: ['.....rr.....', '....rrrr....', '...rrrrrr...', '..rrrrrrrr..', '.rrrrrrrrrr.', '..tttttttt..', '..tkkttbbt..', '..tkkttbbt..', '..tkkttttt..', '..tkkttttt..', '..tkkttttt..', '............'],
   meeting:    ['..zzzzzzzz..', '.zwwwwwwwwz.', '.zwkkwwwwwz.', '.zwwwwkkwwz.', '.zwkkkwwwwz.', '.zwwwwwwwwz.', '.zzzzzzzzzz.', '......z.....', '.....zzz....', '............', 'b.b.b..y.y.y', '............'],
   kuendigung: ['.n..........', '.nwwwwwww...', '.nwwwwwwww..', '.nwwwwwwwww.', '.nwwwwwwww..', '.nwwwwwww...', '.n..........', '.n..........', '.n..........', '.n..........', '.n..........', 'nnn.........'],
+  autodeploy:  ['............', '.........cc.', '........ccc.', '.......csc..', '......csc...', '.....csc....', '..y.csc.....', '..oysc......', '...oy.......', '..o.o.......', '............', '.......k.k..'],
+  seniorduck:  ['............', '......yyy...', '.....yyyyy..', '.....kkkkoo.', '.....yyyyoo.', 'rr....yyy...', 'rryyyyyyyy..', 'rryyyyyyyyy.', '.ryyyyyyyyy.', '..yyyyyyyy..', '...yyyyyy...', '............'],
+  mergekonflikt: ['....gggg....', '..gg....gg..', '.g..kkkk..g.', 'g..kgggk...g', '..kggggggk..', '..kgkggkgk..', '..kggggggk..', '..kgggkggk..', '..kggggggk..', '...kkkkkk...', '.g........g.', '..gg....gg..'],
+  replyall:    ['............', '.wwwwwwwwww.', '.wgwwwwwwgw.', '.wwgwwwwgww.', '.wwwgwwgwww.', '.wwwwggwwww.', '.wwwwwwwwww.', '.wwwwwwwwww.', '............', '..g..g..g...', '.g..g..g....', '............'],
+  cronjob:     ['.....s......', '.....s......', '...kkkkk....', '..kzzzzzk...', '..kzgzgzk...', '..kzzzzzk...', '..kkkkkkk...', '..kbbbbbk...', '..kzzzzzk...', '..kzzzzzk...', '..kkkkkkk...', '............'],
+  spammail:    ['............', '............', '.wwwww......', '.wgggw......', '.wwwwwzzzzzz', '..kkkzzzzzz.', '..kkk.......', '...kk..w.w..', '...kk...w...', '.......w.w..', '............', '............'],
+  rageuppercut: ['....o..o....', '...oyooyo...', '....oyyo....', '....tttt....', '...tttttt...', '...tktktt...', '...tttttt...', '....tttt....', '....tttt....', '....nnnn....', '....nnnn....', '............'],
+  burnoutball: ['............', '....oooo....', '..oooyyoo...', '.ooyyyyyoo..', '.oyywwyyyo..', '.oyywwyyyo..', '.ooyyyyyoo..', '..oooyyoo...', '....oooo....', '.o.....o....', 'o.o...o.....', '............'],
+  anstupsen:   ['............', '............', '..........s.', '.........sss', 'ttttttttt.s.', 'tttttttttk..', 'ttttt.......', '.ttt........', '............', '............', '............', '............'],
 };
 ICON_PAL.f = '#f0c8a0';
 const ICON_CACHE = {};
@@ -2475,6 +2687,7 @@ const UI = {
     }
     const x = Math.round(d.x), top = Math.round(d.y) - DEV_H;
     this.text(g, d.name, x, top - 18, { size: 11, color: d.team.color, align: 'center' });
+    if (d.poison) this.text(g, '<<<', x + 24, top - 7, { size: 9, color: '#9be564', bold: true, shadow: false });
     const bw = 34;
     g.fillStyle = '#000'; g.fillRect(x - bw / 2 - 1, top - 13, bw + 2, 5);
     g.fillStyle = '#3a1010'; g.fillRect(x - bw / 2, top - 12, bw, 3);
@@ -2606,7 +2819,7 @@ const UI = {
 
   // ---- weapon menu (grid) ----
   menuGeom() {
-    const tw = 64, th = 46, gap = 4, cols = 5;
+    const tw = 64, th = 46, gap = 4, cols = 6;
     const w = cols * (tw + gap) + 16, h = WEAPON_GRID.length * (th + gap) + 74;
     return { x: CONFIG.VIEW_W - w - 14, y: 60, w, h, tw, th, gap };
   },
@@ -3252,7 +3465,7 @@ const GAME = {
     this.props = []; this.effects = []; this.fires = []; this.timers = [];
     this.charging = false; this.power = 0; AUDIO.chargeStop(); this.menuOpen = false;
     this.state = 'turn'; this.active = null;
-    this.round = 1; this.roundTurns = 0; this.roundSize = 0; this.deadline = false; this.result = null; this.paused = false;
+    this.betweenDone = false; this.round = 1; this.roundTurns = 0; this.roundSize = 0; this.deadline = false; this.result = null; this.paused = false;
 
     const rnd = mulberry32(this.seed ^ 0xBEEF);
     this.devs = []; this.teams = [];
@@ -3419,6 +3632,15 @@ const GAME = {
     }
   },
 
+  // things that happen between two turns: Cronjobs fire, Merge-Konflikt poison at the end of a round
+  betweenTurns() {
+    let acted = false;
+    for (const p of this.props) if (p instanceof Cronjob && !p.dead && p.run()) acted = true;
+    if (this.roundTurns + 1 >= this.roundSize) {
+      for (const d of this.devs) if (!d.dead && d.poison && d.nerves > 1) { d.hurt(Math.min(5, Math.ceil(d.nerves) - 1), 'poison'); acted = true; }
+    }
+    return acted;
+  },
   endTurn() {
     if (this.state === 'settle' || this.state === 'over') return;
     this.charging = false; AUDIO.chargeStop(); this.menuOpen = false;
@@ -3704,7 +3926,11 @@ const GAME = {
         break;
       case 'settle':
         this.settleTicks++;
-        if ((this.allSettled() && this.settleTicks > 45) || this.settleTicks > 600) this.nextTurn();
+        if ((this.allSettled() && this.settleTicks > 45) || this.settleTicks > 600) {
+          if (!this.betweenDone) { this.betweenDone = true; if (this.betweenTurns()) { this.settleTicks = 0; break; } }
+          this.betweenDone = false;
+          this.nextTurn();
+        }
         break;
     }
 
