@@ -101,46 +101,46 @@ Im Hochformat erscheint ein Hinweis zum Drehen. Beim ersten Tippen schaltet das 
 
 ![Waffenmenü](docs/screenshots/06-waffenmenue.png)
 
-| Name | Vorbild | Verhalten |
+| Name | Typ | Verhalten |
 |---|---|---|
-| Git Push | Bazooka | Rakete, vom Wind beeinflusst, Aufladung per Leertaste |
+| Git Push | Rakete | Rakete, vom Wind beeinflusst, Aufladung per Leertaste |
 | Merge-Granate | Granate | Zünder 1–5 s, springt ab |
-| Fork Bomb | Clusterbombe | Zerplatzt in 5 Mini-Prozesse |
-| rm -rf / | Heilige Handgranate | Riesige Explosion, ein Chor singt „sudo“ |
-| Flamewar | Napalm | Brandflasche: Feuer brennt mehrere Sekunden und verteilt sich |
-| Hotfix | Schrotflinte | 2 Schüsse pro Zug, trifft sofort |
-| Force Push | Baseballschläger | Starker Rückstoß, kein Explosionsschaden |
-| Refactoring | Kamikaze | Der eigene Dev opfert sich in Zielrichtung |
-| Rubber Duck | Schaf | Läuft selbstständig los, explodiert per Klick oder Leertaste |
-| Breaking Change | Dynamit | Wird abgelegt, große Explosion nach 5 s |
-| Management-Entscheidung | Luftangriff | Ziel per Mausklick, 5 Bomben von oben |
-| Legacy-Monolith | Betonesel | Ziel per Mausklick, fällt mehrfach durchs Terrain |
+| Fork Bomb | Streubombe | Zerplatzt in 5 Mini-Prozesse |
+| rm -rf / | Mega-Granate | Riesige Explosion, ein Chor singt „sudo“ |
+| Flamewar | Brandsatz | Brandflasche: Feuer brennt mehrere Sekunden und verteilt sich |
+| Hotfix | Doppelschuss | 2 Schüsse pro Zug, trifft sofort |
+| Force Push | Schläger | Starker Rückstoß, kein Explosionsschaden |
+| Refactoring | Selbstopfer | Der eigene Dev opfert sich in Zielrichtung |
+| Rubber Duck | Laufbombe | Läuft selbstständig los, explodiert per Klick oder Leertaste |
+| Breaking Change | Sprengladung | Wird abgelegt, große Explosion nach 5 s |
+| Management-Entscheidung | Bombenteppich | Ziel per Mausklick, 5 Bomben von oben |
+| Legacy-Monolith | Fallgewicht | Ziel per Mausklick, fällt mehrfach durchs Terrain |
 | Reorg | Erdbeben | Alle rutschen, das Terrain wackelt |
 | Legacy-Code | Mine | Wird platziert und nach 2 s scharf geschaltet |
 | Deep Dive | Bohrer | Gräbt senkrecht nach unten |
-| Grep | Lötlampe | Gräbt waagerecht einen Tunnel |
-| Workaround | Stahlträger | Brücke per Klick platzieren, mit ↑/↓ drehen |
-| LAN-Kabel | Ninja-Seil | Schwingen und abseilen, verbraucht den Zug nicht |
-| Kaffee-Boost | Jetpack | Begrenzter Treibstoff, verbraucht den Zug nicht |
+| Grep | Schneidbrenner | Gräbt waagerecht einen Tunnel |
+| Workaround | Bauträger | Brücke per Klick platzieren, mit ↑/↓ drehen |
+| LAN-Kabel | Greifseil | Schwingen und abseilen, verbraucht den Zug nicht |
+| Kaffee-Boost | Raketenrucksack | Begrenzter Treibstoff, verbraucht den Zug nicht |
 | Homeoffice | Teleport | Zielpunkt per Klick |
 | Bin im Meeting | Zug aussetzen | – |
 | Kündigung | Aufgeben | Weiße Fahne: „Neue Herausforderung gesucht“ |
 | Auto-Deploy | Lenkrakete | Ziel anklicken, die Rakete steigt auf und steuert selbst ins Ziel |
-| Senior Rubber Duck | gelenkte Ente | Fliegt mit Umhang los, ←/→ lenken, Leertaste: explodiert |
+| Senior Rubber Duck | Lenkflieger | Fliegt mit Umhang los, ←/→ lenken, Leertaste: explodiert |
 | Merge-Konflikt | Giftgas | Giftwolke: Vergiftete verlieren am Rundenende 5 Nerven, bis eine Kaffeepause hilft |
-| Allen antworten | Giftangriff | 4 Mails regnen auf das Ziel und vergiften alle in der Nähe |
-| Cronjob | Selbstschussanlage | Bot, der zwischen den Zügen 3-mal auf den nächsten sichtbaren Gegner schießt |
-| Spam-Mail | MP | Feuerstoß aus 12 Mails, streut etwas |
-| Rage-Quit-Uppercut | Feuerfaust | Springt hoch und wirft alle direkt davor in die Luft |
+| Allen antworten | Giftregen | 4 Mails regnen auf das Ziel und vergiften alle in der Nähe |
+| Cronjob | Geschützturm | Bot, der zwischen den Zügen 3-mal auf den nächsten sichtbaren Gegner schießt |
+| Spam-Mail | Dauerfeuer | Feuerstoß aus 12 Mails, streut etwas |
+| Rage-Quit-Uppercut | Aufwärtshaken | Springt hoch und wirft alle direkt davor in die Luft |
 | Burnout-Ball | Feuerball | Fliegt kurz und gerade, trifft hart und schleudert weit |
 | Anstupsen | Schubs | Kleiner Schubs ohne Schaden, ideal an Kanten |
 | Golden Parachute | Fallschirm | Im Fall aufspannen: langsam sinken, Wind treibt ab, kein Fallschaden |
-| Notfall-Rollback | Not-Teleport | Springt an einen zufälligen sicheren Ort und beendet den Zug |
+| Notfall-Rollback | Zufallssprung | Springt an einen zufälligen sicheren Ort und beendet den Zug |
 | Headhunter | Magnet | Steht 3 Runden herum und zieht Geschosse in seiner Nähe an |
 | Kamera aus | Unsichtbarkeit | Das ganze Team ist unsichtbar (auch für die KI), bis es wieder etwas abfeuert |
 | Credits klauen | Stehlen | Klaut einem Gegnerteam eine zufällige Waffe |
-| Performance Review | Verurteilung | Gegner anklicken: Nach der nächsten Runde verliert er die Hälfte seiner Nerven |
-| Standup-Applaus | Anbetung | Alle eigenen Devs bekommen +15 Nerven |
+| Performance Review | Verzögerter Schaden | Gegner anklicken: Nach der nächsten Runde verliert er die Hälfte seiner Nerven |
+| Standup-Applaus | Teamheilung | Alle eigenen Devs bekommen +15 Nerven |
 
 ![Feuer und rm -rf](docs/screenshots/11-feuer-und-rm-rf.png)
 
