@@ -26,6 +26,8 @@ Grafik, Sound und Musik werden komplett per Code erzeugt.
 | `start --training` | **Schießstand:** alle Waffen unbegrenzt, keine Zugzeit. Test-Dummies stehen immer wieder auf. Ideal zum Ausprobieren. |
 | `start --race` | **LAN-Kabel-Rennen:** mit dem LAN-Kabel durch 7 Checkpoints in einer Höhle, auf Zeit. Ein Sturz setzt dich zum letzten Checkpoint zurück (+5 s). Die Bestzeit pro Seed wird gespeichert. |
 | `start --bodycount` | **Body Count:** ein Dev mit 200 Nerven gegen immer größere Ticket-Wellen. Die KI wird pro Welle besser, jede geschaffte Welle gibt +25 Nerven. |
+| `missions` | **Missionen:** 8 Aufgaben mit Sonderzielen, die nacheinander freigeschaltet werden. Belohnung: Story Points. |
+| `shop` | **Shop:** Hüte, Grabsteine und Stimmen für deine Devs, bezahlt mit Story Points. |
 | `teams --rename` | Teams umbenennen. Die Namen werden gespeichert. |
 | `config` | Lautstärke, Musik, Screenshake, Partikel, Hilfe-Box, Teamgröße und der Schema-Editor |
 | `stats` | Wer hat wie oft die Schuld erfolgreich abgewälzt? |
@@ -206,6 +208,25 @@ Gras, hängende Kabel, Code-Tropfen und Kaffeeflecken sind reine Optik. Möbel u
 Im Fort-Modus startet jedes Team in seiner eigenen Abteilungs-Festung, mit Zinnen, Turm, Halle, Keller und Teamflagge. Dazwischen liegt flaches Niemandsland über /dev/null.
 
 ![Fort-Modus](docs/screenshots/20-fort-modus.png)
+
+## Missionen & Shop
+
+| Nr. | Mission | Ziel |
+|---|---|---|
+| 1 | Erster Arbeitstag | Gewinne gegen QA (KI Praktikant) |
+| 2 | Code Freeze | Gewinne gegen Frontend (KI Senior), bevor Runde 7 beginnt |
+| 3 | Nur Hotfixes | Nur Git Push, Hotfix und Anstupsen gegen zwei Praktikanten-Teams |
+| 4 | Microservices-Hölle | Inselwelt mit voller Klimaanlage gegen die KI-Agenten |
+| 5 | Backlog-Sturm | Body Count bis mindestens Welle 3 |
+| 6 | Gegen die Uhr | LAN-Kabel-Rennen in unter 75 Sekunden |
+| 7 | Die Festung | Fort-Modus gegen QA (KI Staff Engineer) |
+| 8 | Der Monolith | Allein mit 200 Nerven gegen drei Management-Devs (Staff) in der Höhle |
+
+Jede geschaffte Mission bringt einmalig **Story Points**, jeder Sieg gegen die KI +5. Im **Shop** gibt es dafür Hüte (Merch-Cap, Release-Party-Hut, Bauhelm, Propellermütze, 10x-Zauberhut, Tech-Lead-Krone), Grabsteine (Kaffeetasse, Server-Rack, 404-Schild, Blue Screen) und Stimmen (Bass im Daily, Helium-Hotfix, Text-to-Speech). Kosmetik erscheint nur bei menschlich gesteuerten Teams.
+
+| | |
+|---|---|
+| ![Missionen](docs/screenshots/23-missionen.png) | ![Shop](docs/screenshots/24-shop.png) |
 
 ## Postmortem-Bericht
 

@@ -3,9 +3,15 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 1.7.0
+  VERSION: 1.8.0
 
   CHANGELOG
+  1.8.0 – Missionen & Shop:
+    - missions: 8 Missionen mit Sonderzielen (u. a. Code Freeze bis Runde 6, Nur Hotfixes,
+      Backlog-Sturm bis Welle 3, Rennen unter 75 s, Fort-Modus, allein gegen drei Staff Engineers),
+      werden nacheinander freigeschaltet, Fortschritt bleibt gespeichert
+    - Story Points: einmalig pro Mission, +5 für jeden Sieg gegen die KI
+    - shop: 6 Hüte, 4 Grabsteine und 3 Stimmen für menschliche Teams, mit Vorschau
   1.7.0 – Neue Modi:
     - start --training: Schießstand mit allen Waffen unbegrenzt; Test-Dummies stehen nach 2,5 s wieder auf
     - start --race: LAN-Kabel-Rennen in der Tech-Debt-Höhle durch 7 Checkpoints auf Zeit,
@@ -161,7 +167,7 @@
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -418,6 +424,72 @@ const MODES = {
   },
 };
 
+/* ---- Story Points, shop (cosmetics) and missions ---- */
+const SHOP = {
+  hat: {
+    none:      { name: 'kein Hut', price: 0, draw: null },
+    cap:       { name: 'Merch-Cap', price: 30, draw: (g, c) => { g.fillStyle = c; g.fillRect(-4, -20, 9, 3); g.fillRect(3, -18, 4, 1); g.fillStyle = '#fff'; g.fillRect(0, -19, 2, 1); } },
+    party:     { name: 'Release-Party-Hut', price: 40, draw: g => { g.fillStyle = '#ff5fa2'; g.fillRect(-2, -20, 5, 3); g.fillRect(-1, -23, 3, 3); g.fillRect(0, -25, 1, 2); g.fillStyle = '#ffd23f'; g.fillRect(-1, -19, 1, 1); g.fillRect(1, -22, 1, 1); g.fillRect(0, -26, 1, 1); } },
+    helmet:    { name: 'Bauhelm („Under Construction“)', price: 50, draw: g => { g.fillStyle = '#ffd23f'; g.fillRect(-4, -20, 9, 3); g.fillRect(-3, -21, 7, 1); g.fillStyle = '#c9a24a'; g.fillRect(-5, -18, 11, 1); } },
+    propeller: { name: 'Propellermütze', price: 60, draw: g => { g.fillStyle = '#4f8cff'; g.fillRect(-3, -20, 4, 3); g.fillStyle = '#d94a4a'; g.fillRect(1, -20, 3, 3); g.fillStyle = '#ddd'; g.fillRect(0, -22, 1, 2); g.fillStyle = '#ffd23f'; const s = (GAME.tick >> 2) & 1; g.fillRect(s ? -3 : -1, -23, s ? 7 : 3, 1); } },
+    wizard:    { name: '10x-Zauberhut', price: 100, draw: g => { g.fillStyle = '#6f43a3'; g.fillRect(-5, -18, 11, 2); g.fillRect(-3, -21, 7, 3); g.fillRect(-2, -24, 5, 3); g.fillRect(-1, -27, 3, 3); g.fillRect(1, -28, 2, 1); g.fillStyle = '#ffd23f'; g.fillRect(0, -22, 1, 1); g.fillRect(-2, -19, 1, 1); } },
+    crown:     { name: 'Tech-Lead-Krone', price: 120, draw: g => { g.fillStyle = '#ffd23f'; g.fillRect(-4, -20, 9, 3); g.fillRect(-4, -22, 1, 2); g.fillRect(0, -23, 1, 3); g.fillRect(4, -22, 1, 2); g.fillStyle = '#d94a4a'; g.fillRect(0, -19, 1, 1); } },
+  },
+  grave: {
+    stone:   { name: 'Grabstein', price: 0, draw: null },
+    cup:     { name: 'Leere Kaffeetasse', price: 40, draw: (g, x, y) => { g.fillStyle = '#000'; g.fillRect(x - 6, y - 13, 12, 13); g.fillStyle = '#f2f2f2'; g.fillRect(x - 5, y - 12, 10, 11); g.fillRect(x + 5, y - 10, 3, 5); g.fillStyle = '#6b4a2a'; g.fillRect(x - 4, y - 11, 8, 2); g.fillStyle = '#aaa'; g.fillRect(x - 2, y - 17, 1, 3); g.fillRect(x + 1, y - 18, 1, 3); } },
+    rack:    { name: 'Abgeschaltetes Server-Rack', price: 50, draw: (g, x, y) => { g.fillStyle = '#0c0d10'; g.fillRect(x - 6, y - 20, 12, 20); g.fillStyle = '#2a2e38'; for (let i = 0; i < 4; i++) g.fillRect(x - 5, y - 19 + i * 5, 10, 3); g.fillStyle = '#ff3b3b'; g.fillRect(x + 3, y - 18, 1, 1); } },
+    sign404: { name: '404-Schild', price: 50, draw: (g, x, y) => { g.fillStyle = '#8a6a3e'; g.fillRect(x, y - 10, 1, 10); g.fillStyle = '#f2f2f2'; g.fillRect(x - 8, y - 20, 17, 10); g.fillStyle = '#d94a4a'; g.font = 'bold 8px monospace'; g.textBaseline = 'top'; g.fillText('404', x - 7, y - 19); } },
+    bsod:    { name: 'Blue Screen', price: 60, draw: (g, x, y) => { g.fillStyle = '#c9c2a8'; g.fillRect(x - 8, y - 16, 16, 13); g.fillRect(x - 3, y - 3, 6, 3); g.fillStyle = '#1f4fd0'; g.fillRect(x - 6, y - 14, 12, 9); g.fillStyle = '#fff'; g.fillRect(x - 5, y - 13, 2, 1); g.fillRect(x - 5, y - 10, 9, 1); g.fillRect(x - 5, y - 8, 6, 1); } },
+  },
+  voice: {
+    standard: { name: 'Standardstimme', price: 0, mult: 1, wave: 'square' },
+    bass:     { name: 'Bass im Daily', price: 40, mult: 0.55, wave: 'square' },
+    helium:   { name: 'Helium-Hotfix', price: 40, mult: 1.9, wave: 'square' },
+    robot:    { name: 'Text-to-Speech', price: 60, mult: 0.9, wave: 'sawtooth' },
+  },
+  slotNames: { hat: 'hut', grave: 'grab', voice: 'stimme' },
+  data() { const s = Storage.load(); const sh = s.shop || {}; return { points: sh.points || 0, owned: sh.owned || [], equip: { hat: 'none', grave: 'stone', voice: 'standard', ...(sh.equip || {}) } }; },
+  save(d) { const s = Storage.load(); s.shop = d; Storage.save(s); },
+  award(n, why) { const d = this.data(); d.points += n; this.save(d); return d.points; },
+  owns(d, slot, k) { return SHOP[slot][k].price === 0 || d.owned.includes(slot + ':' + k); },
+  buyOrEquip(slot, k) {
+    const d = this.data(), it = SHOP[slot][k];
+    if (!this.owns(d, slot, k)) {
+      if (d.points < it.price) return `Zu wenig Story Points: ${it.price} nötig, ${d.points} vorhanden.`;
+      d.points -= it.price; d.owned.push(slot + ':' + k);
+    }
+    d.equip[slot] = k; this.save(d);
+    return `${it.name} ist jetzt aktiv.`;
+  },
+  // cosmetics only show on human-controlled teams (and the shop preview)
+  of(dev, slot) {
+    if (!dev.preview) { if (!TEAMS[dev.teamKey] || typeof GAME === 'undefined' || !GAME.teams) return null; const tm = GAME.teamOf(dev); if (!tm || tm.ai) return null; }
+    if (!this.cache || this.cacheT !== (GAME.tick >> 6)) { this.cache = this.data().equip; this.cacheT = GAME.tick >> 6; }
+    return SHOP[slot][this.cache[slot]] || null;
+  },
+};
+
+const MISSIONS = [
+  { key: 'onboarding', title: 'Erster Arbeitstag', reward: 40, brief: 'Gewinne gegen das QA-Team (KI Praktikant). Willkommen im Team!',
+    make: () => ({ teams: ['backend', 'qa'], ai: { qa: 'intern' }, devsPerTeam: 3, world: { ...WORLDGEN.defaults(), layout: 'hills', size: 'small' } }) },
+  { key: 'codefreeze', title: 'Code Freeze', reward: 60, maxRound: 6, brief: 'Gewinne gegen Frontend (KI Senior), bevor Runde 7 beginnt. Danach ist Freeze.',
+    make: () => ({ teams: ['backend', 'frontend'], ai: { frontend: 'senior' }, devsPerTeam: 3, world: { ...WORLDGEN.defaults(), layout: 'canyon', size: 'small' } }) },
+  { key: 'hotfixonly', title: 'Nur Hotfixes', reward: 60, brief: 'Nur Git Push, Hotfix und Anstupsen. Besiege DevOps und Management (beide Praktikanten).',
+    make: () => ({ teams: ['backend', 'devops', 'management'], ai: { devops: 'intern', management: 'intern' }, devsPerTeam: 3, ammo: 'standard', crateChance: 0,
+      weaponAmmo: Object.fromEntries(Object.keys(WEAPONS).map(k => [k, ['gitpush', 'hotfix', 'anstupsen', 'meeting', 'kuendigung'].includes(k) ? -1 : 0])), world: { ...WORLDGEN.defaults(), layout: 'towers', size: 'normal' } }) },
+  { key: 'microservices', title: 'Microservices-Hölle', reward: 70, brief: 'Inselwelt mit voller Klimaanlage gegen die KI-Agenten (Senior).',
+    make: () => ({ teams: ['backend', 'ai'], ai: { ai: 'senior' }, devsPerTeam: 4, windMax: 1, world: { ...WORLDGEN.defaults(), layout: 'islands', islands: 2, size: 'normal' } }) },
+  { key: 'backlog', title: 'Backlog-Sturm', reward: 80, mode: 'bodycount', brief: 'Body Count: Erreiche mindestens Welle 3.', check: G => G.mstate && G.mstate.wave >= 3 },
+  { key: 'gegendieuhr', title: 'Gegen die Uhr', reward: 80, mode: 'race', brief: 'LAN-Kabel-Rennen in unter 75 Sekunden (Stürze zählen +5 s).', check: G => G.mstate && G.mstate.done && G.mstate.t < 75 * 60 },
+  { key: 'festung', title: 'Die Festung', reward: 100, brief: 'Fort-Modus gegen QA (KI Staff Engineer). Die Burg muss fallen.',
+    make: () => ({ teams: ['backend', 'qa'], ai: { qa: 'staff' }, devsPerTeam: 4, world: { ...WORLDGEN.defaults(), fort: true, size: 'normal' } }) },
+  { key: 'monolith', title: 'Der Monolith', reward: 150, brief: 'Du allein (200 Nerven) gegen drei Management-Devs (Staff Engineer) in der Tech-Debt-Höhle.',
+    make: () => ({ teams: ['backend', 'management'], ai: { management: 'staff' }, devsPerTeam: 3, world: { ...WORLDGEN.defaults(), layout: 'cave', size: 'normal' } }),
+    setup: G => { const me = G.teams[0]; for (const d of me.devs.splice(1)) G.devs.splice(G.devs.indexOf(d), 1); me.devs[0].nerves = me.devs[0].displayNerves = 200; } },
+];
+const missionDone = k => !!((Storage.load().missions || {})[k]);
+
 const QUIPS = {
   hit:   ['Works on my machine!', 'Das war schon kaputt!', 'Ist ein Feature!', 'Wer hat das reviewed?!',
           'Kann ich nicht reproduzieren.', 'Das ist nicht mein Ticket!', 'Autsch. Blocker!', 'Steht nicht in der Doku!',
@@ -652,10 +724,10 @@ const AUDIO = {
   setVolume(v) { this.volume = v; if (this.master && !this.muted) this.master.gain.value = v; },
   mute(on) { this.muted = on; if (this.master) this.master.gain.value = on ? 0 : this.volume; },
   // speech bubble "blips": one short square blip per syllable-ish chunk, pitched by team voice
-  speak(text, voice = 1) {
+  speak(text, voice = 1, wave = 'square') {
     if (!this.ctx) return;
     const n = Math.min(10, Math.ceil(text.length / 4));
-    for (let i = 0; i < n; i++) setTimeout(() => this.tone((380 + Math.random() * 160) * voice, 0.045, 'square', 0.035), i * 55);
+    for (let i = 0; i < n; i++) setTimeout(() => this.tone((380 + Math.random() * 160) * voice, 0.045, wave, 0.035), i * 55);
   },
   tick()    { this.tone(1400, 0.03, 'square', 0.04); },
   throw()   { this.noise(0.12, 0.12, 2000, 600); },
@@ -1439,7 +1511,7 @@ class Dev {
     this.stats = { dmg: 0, self: 0, kills: 0, shots: 0 };
     this.lastFireHurt = -99;
   }
-  say(text, ticks = 130) { this.bubble = { text, ticks }; AUDIO.speak(text, this.team.voice || 1); }
+  say(text, ticks = 130) { this.bubble = { text, ticks }; const v = SHOP.of(this, 'voice'); AUDIO.speak(text, (this.team.voice || 1) * (v ? v.mult : 1), v ? v.wave : 'square'); }
   center() { return { x: this.x, y: this.y - DEV_H / 2 }; }
   aimVec() { return { x: Math.cos(this.aim) * this.facing, y: Math.sin(this.aim) }; }
   hand() { return { x: this.x, y: this.y - 8 }; }
@@ -1710,6 +1782,7 @@ class Dev {
         g.fillStyle = (GAME.tick >> 3) & 1 ? '#ff3b3b' : '#ffd23f'; g.fillRect(-1, -21, 3, 1);
         break;
     }
+    const hat = SHOP.of(this, 'hat'); if (hat && hat.draw) hat.draw(g, T.color);   // shop cosmetics
     if (this.jet) { g.fillStyle = '#6b4a2a'; g.fillRect(-7, -12, 3, 7); g.fillStyle = '#eee'; g.fillRect(-7, -13, 3, 1); }  // coffee tank
     if (this.chute && !this.grounded && this.vy > 0) { g.fillStyle = '#ffd23f'; g.fillRect(-12, -40, 24, 5); g.fillRect(-10, -42, 20, 2); g.fillStyle = '#c9a24a'; g.fillRect(-12, -36, 24, 1); g.strokeStyle = '#ddd'; g.lineWidth = 1; g.beginPath(); g.moveTo(-11, -35); g.lineTo(-2, -14); g.moveTo(11, -35); g.lineTo(2, -14); g.stroke(); }
     if (this.tool && this.tool.kind === 'drill') {
@@ -1737,6 +1810,7 @@ class Dev {
       g.fillStyle = '#fff'; g.fillRect(x + 1, y - 22 + ((GAME.tick >> 4) & 1), 10, 7);
       return;
     }
+    const gv = SHOP.of(this, 'grave'); if (gv && gv.draw) { gv.draw(g, x, y); return; }
     g.fillStyle = '#000'; g.fillRect(x - 6, y - 15, 13, 15);
     g.fillStyle = '#f2f2f2'; g.fillRect(x - 5, y - 14, 11, 13);
     g.fillStyle = this.team.color; g.fillRect(x - 5, y - 14, 11, 3);
@@ -3127,6 +3201,8 @@ const UI = {
   drawPostmortem(g) {
     const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H, r = GAME.result;
     if (!r) return;
+    const extra = r.mission ? r.mission : r.points ? { ok: true, text: r.points } : null;
+    const banner = () => { if (!extra) return; this.panel(g, W / 2 - 380, 26, 760, 40, 0.95); this.text(g, extra.text, W / 2, 52, { size: 16, align: 'center', bold: true, color: extra.ok ? '#7dffa8' : '#ff8a8a', shadow: false }); };
     if (r.mode) {   // result card of a special mode
       g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(0, 0, W, H);
       const pw = 560, ph = 260, px = W / 2 - pw / 2, py = H / 2 - ph / 2;
@@ -3134,6 +3210,7 @@ const UI = {
       this.text(g, r.title, px + 30, py + 44, { size: 22, bold: true, color: '#2a2a33', shadow: false });
       r.lines.forEach((l, i) => this.text(g, l, px + 30, py + 90 + i * 30, { size: 16, color: '#2a2a33', shadow: false }));
       this.text(g, TOUCH.active ? 'REMATCH: nochmal    NEUE MAP    MENÜ' : '[Enter] nochmal    [R] neue Map    [M] Hauptmenü', px + 30, py + ph - 24, { size: 13, color: '#1a7a30', bold: true, shadow: false });
+      banner();
       return;
     }
     const pw = 760, ph = 560, px = W / 2 - pw / 2, py = H / 2 - ph / 2;
@@ -3170,6 +3247,7 @@ const UI = {
     y = py + ph - 22;
     this.text(g, 'Fazit: ' + r.quote, px + 30, y - 22, { size: 12, color: '#444', shadow: false });
     this.text(g, TOUCH.active ? 'REMATCH: gleiche Map    NEUE MAP    MENÜ: Hauptmenü' : '[Enter] Rematch, gleiche Map    [R] neue Map    [M] Hauptmenü', px + 30, y, { size: 13, color: '#1a7a30', bold: true, shadow: false });
+    banner();
   },
 };
 
@@ -3292,7 +3370,19 @@ const MENUS = {
   },
 
   // special modes (see MODES)
-  startMode(kind, seed = (Math.random() * 1e9) | 0) {
+  startMode(kind, seed = (Math.random() * 1e9) | 0) { this.launch(this.buildMode(kind), seed); },
+  startMission(i) {
+    const m = MISSIONS[i];
+    let base;
+    if (m.mode) base = this.buildMode(m.mode);
+    else {
+      base = { ...SCHEME.apply({ ...CONFIG.MATCH }), theme: 'random', ...m.make() };
+      const sz = WORLDGEN.sizes[base.world.size]; base.worldW = sz.w; base.worldH = sz.h;
+    }
+    base.missionKey = m.key;
+    this.launch(base, 4200 + i * 77);
+  },
+  buildMode(kind) {
     const base = { ...SCHEME.apply({ ...CONFIG.MATCH }), mode: kind, devsPerTeam: 1, turnTime: 9999, deadlineRound: 9999, ai: {}, theme: 'random',
       world: { ...WORLDGEN.defaults(), size: 'small' }, worldW: 1700, worldH: 1000, startNerves: 100 };
     if (kind === 'training') Object.assign(base, { teams: ['backend', 'dummy'], ammo: 'infinite', crateChance: 0, mines: 2, barrels: 4, world: { ...base.world, layout: 'hills' } });
@@ -3300,7 +3390,7 @@ const MENUS = {
       weaponAmmo: Object.fromEntries(Object.keys(WEAPONS).map(k => [k, k === 'lankabel' || k === 'kuendigung' ? -1 : 0])), world: { ...base.world, layout: 'cave', caves: 0 } });
     if (kind === 'bodycount') Object.assign(base, { teams: ['backend', 'tickets'], devsPerTeam: 1, turnTime: 45, crateChance: 0.7, mines: 3, ai: { tickets: 'intern' }, startNerves: 100,
       world: { ...base.world, layout: 'random' } });
-    this.launch(base, seed);
+    return base;
   },
   startSetup() {
     const S = this.setup, ai = {};
@@ -3328,6 +3418,8 @@ const MENUS = {
         { label: 'start --training', desc: 'Schießstand: alle Waffen unbegrenzt, Test-Dummies stehen immer wieder auf.', act: () => this.startMode('training') },
         { label: 'start --race', desc: 'LAN-Kabel-Rennen: mit dem Kabel durch 7 Checkpoints, Bestzeit pro Seed.', act: () => this.startMode('race') },
         { label: 'start --bodycount', desc: 'Body Count: ein Dev gegen immer größere Ticket-Wellen.', act: () => this.startMode('bodycount') },
+        { label: 'missions', desc: 'Missionen mit Sonderzielen. Belohnung: Story Points für den Shop.', act: () => this.open('missions') },
+        { label: 'shop', desc: 'Hüte, Grabsteine und Stimmen für deine Devs, bezahlt mit Story Points.', act: () => this.open('shop') },
         { label: 'teams --rename', desc: 'Teams umbenennen. Wird gespeichert.', act: () => this.open('teams') },
         { label: 'config', desc: 'Lautstärke, Screenshake, Teamgröße und Spielschema.', act: () => this.open('config') },
         { label: 'stats', desc: 'Wer hat wie oft die Schuld abgewälzt?', act: () => this.open('stats') },
@@ -3378,6 +3470,26 @@ const MENUS = {
         return it;
       }
       case 'stats': return [{ label: 'cd ..', act: () => this.open('main') }];
+      case 'missions': {
+        const it = MISSIONS.map((m, i) => {
+          const done = missionDone(m.key), open = i === 0 || missionDone(MISSIONS[i - 1].key);
+          return { label: `${String(i + 1).padStart(2, '0')} ${m.title}`, value: () => done ? '✓ erledigt' : open ? `offen · ${m.reward} SP` : 'gesperrt', color: done ? '#7dffa8' : open ? '#ffd23f' : '#4a5a6a',
+            desc: open ? m.brief : 'Erst die vorige Mission schaffen.', act: () => { if (open) this.startMission(i); else { this.msg = 'Gesperrt: erst die vorige Mission schaffen.'; AUDIO.blip(0.4); } } };
+        });
+        it.push({ label: 'cd ..', act: () => this.open('main') });
+        return it;
+      }
+      case 'shop': {
+        const it = [{ label: 'story points', value: () => String(SHOP.data().points), desc: 'Gibt es für Missionen (einmalig) und für jeden Sieg gegen die KI (+5).' }];
+        for (const slot of ['hat', 'grave', 'voice']) for (const [k, item] of Object.entries(SHOP[slot])) it.push({
+          label: `${SHOP.slotNames[slot]}: ${item.name}`,
+          value: () => { const d = SHOP.data(); return d.equip[slot] === k ? '✓ aktiv' : SHOP.owns(d, slot, k) ? 'gekauft · anlegen' : `${item.price} SP`; },
+          desc: slot === 'voice' ? 'Stimme der Sprechblasen deiner Devs.' : slot === 'grave' ? 'So sieht das Grab deiner Devs aus.' : 'Hut für deine Devs (nur menschliche Teams).',
+          act: () => { this.msg = SHOP.buyOrEquip(slot, k); if (slot === 'voice') this.previewDev().say('Hallo, Team!'); },
+        });
+        it.push({ label: 'cd ..', act: () => this.open('main') });
+        return it;
+      }
       case 'schema': {
         const it = [{ label: 'preset', value: () => SCHEME.name(), desc: 'Einsteiger, Standard, Profi oder dein eigenes Schema. Jede Änderung landet im eigenen Schema.',
           left: () => { SETTINGS.scheme = this.nextOf(SCHEME.order().filter(k => k !== 'eigenes' || SCHEME.custom), SETTINGS.scheme, -1); this.changed(); },
@@ -3478,6 +3590,15 @@ const MENUS = {
   scroll: 0, ROWS: 14,
   visible(i) { return i >= this.scroll && i < this.scroll + this.ROWS; },
   scrollBy(d) { const n = this.items().length; this.scroll = clamp(this.scroll + d, 0, Math.max(0, n - this.ROWS)); this.sel = clamp(this.sel, this.scroll, this.scroll + this.ROWS - 1); },
+  previewDev() { if (!this._pdev) { this._pdev = new Dev('Vorschau', 'backend'); this._pdev.preview = true; this._pdev.grounded = true; } return this._pdev; },
+  renderShopPreview(g) {
+    const d = this.previewDev(); d.bubble = d.bubble && d.bubble.ticks-- > 0 ? d.bubble : null;
+    UI.panel(g, 900, 200, 300, 300, 0.9);
+    g.save(); g.translate(1000, 430); g.scale(5, 5); d.x = 0; d.y = 0; d.facing = 1; d.dead = false; d.draw(g, false); g.restore();
+    g.save(); g.translate(1130, 430); g.scale(4, 4); const gv = SHOP.of(d, 'grave'); d.grave = { x: 0, y: 0, vy: 0 }; d.drawGrave(g); d.grave = null; g.restore();
+    UI.text(g, 'Vorschau', 1050, 225, { size: 13, align: 'center', color: '#9fd8ff', shadow: false });
+    UI.text(g, `${SHOP.data().points} Story Points`, 1050, 485, { size: 14, align: 'center', color: '#ffd23f', shadow: false, bold: true });
+  },
   parentOf(sc) { return { world: 'setup', schemaAmmo: 'schema', schema: this.schemaFrom || 'setup' }[sc] || 'main'; },
   // text entry: inline on keyboards, native prompt (= on-screen keyboard) on touch devices
   startEdit(e, label, current) {
@@ -3569,6 +3690,7 @@ const MENUS = {
       }
     });
     if (this.screen === 'world') this.renderPreview(g);
+    if (this.screen === 'shop') this.renderShopPreview(g);
     const cur = items[this.sel];
     const footY = H - 60;
     g.fillStyle = '#0c1118'; g.fillRect(0, footY - 26, W, 86);
@@ -3762,6 +3884,8 @@ const GAME = {
 
     this.mode = MODES[match.mode] || null; this.mstate = null;
     if (this.mode) this.mode.setup(this);
+    this.mission = MISSIONS.find(m => m.key === match.missionKey) || null; this.missionFailed = null;
+    if (this.mission && this.mission.setup) this.mission.setup(this);
     this.turnTeam = Math.floor(rnd() * this.teams.length) - 1;
     this.nextTurn(true);
     CAMERA.snapTo(this.active.x, this.active.y);
@@ -3855,6 +3979,9 @@ const GAME = {
 
   newRound() {
     this.round++; this.roundTurns = 0;
+    if (this.mission && this.mission.maxRound && this.round > this.mission.maxRound && !this.missionFailed) {
+      this.missionFailed = 'Code Freeze erreicht'; this.surrender(this.teams[0]); this.checkWin(); return;
+    }
     const M = this.match;
     if (this.round > M.deadlineRound) {
       if (!this.deadline) {
@@ -3907,6 +4034,19 @@ const GAME = {
     }
   },
 
+  // mission result: success check, reward (first completion only), saved progress
+  finishMission() {
+    const m = this.mission; if (!m || !this.result || this.result.missionDone) return;
+    this.result.missionDone = true;
+    const ok = !this.missionFailed && (m.check ? m.check(this) : this.result.winner === this.teams[0]);
+    let text = ok ? `Mission erfüllt: ${m.title}` : `Mission gescheitert: ${m.title}${this.missionFailed ? ' (' + this.missionFailed + ')' : ''}`;
+    if (ok) {
+      const s = Storage.load(); s.missions = s.missions || {};
+      if (!s.missions[m.key]) { s.missions[m.key] = true; Storage.save(s); SHOP.award(m.reward); text += `  ·  +${m.reward} Story Points`; }
+      else text += '  ·  (schon erledigt)';
+    }
+    this.result.mission = { ok, text };
+  },
   // "Kamera aus": devs of an invisible team are hidden from everyone else
   hidden(d) { const tm = this.teamOf(d), at = this.activeTeam(); return !!(tm && tm.invisible && !d.dead && at !== tm && this.state !== 'over'); },
   // random safe spot for Notfall-Rollback
@@ -3953,6 +4093,7 @@ const GAME = {
       if (!this.mode.checkWin(this)) return false;
       const me = this.teams[0];
       this.result = { mode: true, title: this.mode.name, lines: this.mode.over ? this.mode.over(this) : [] };
+      this.finishMission();
       this.state = 'over'; this.active = me.devs.find(d => !d.dead) || null;
       this.charging = false; AUDIO.chargeStop(); this.menuOpen = false;
       AUDIO.victory();
@@ -3975,7 +4116,11 @@ const GAME = {
     const dn = Object.entries(devnullTeams).sort((a, b) => b[1] - a[1])[0];
     this.result = { winner, losers: this.teams.filter(t => t !== winner), mvp, selfie, quote: pick(QUIPS.win),
       best: best && best.d, shots, devnull: dn ? { team: teamDef(dn[0]).name, n: dn[1] } : null, actions: [...QUIPS.actions].sort(() => Math.random() - 0.5).slice(0, 3) };
-    if (!this.statsRecorded) { this.statsRecorded = true; recordMatchStats(this.result); }
+    if (!this.statsRecorded) {
+      this.statsRecorded = true; recordMatchStats(this.result);
+      if (!this.mission && winner && !winner.ai && this.teams.some(t => t.ai)) { SHOP.award(5); this.result.points = '+5 Story Points für den Sieg gegen die KI'; }
+    }
+    this.finishMission();
     this.state = 'over'; this.active = winner ? winner.devs.find(d => !d.dead) : null;
     this.charging = false; AUDIO.chargeStop(); this.menuOpen = false;
     if (winner) for (const d of winner.devs) if (!d.dead) d.say(pick(['Nicht meine Schuld!', 'Ich schreib das Postmortem.', 'Ship it!']), 400);
