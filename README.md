@@ -129,6 +129,13 @@ Im Hochformat erscheint ein Hinweis zum Drehen. Beim ersten Tippen schaltet das 
 | Rage-Quit-Uppercut | Feuerfaust | Springt hoch und wirft alle direkt davor in die Luft |
 | Burnout-Ball | Feuerball | Fliegt kurz und gerade, trifft hart und schleudert weit |
 | Anstupsen | Schubs | Kleiner Schubs ohne Schaden, ideal an Kanten |
+| Golden Parachute | Fallschirm | Im Fall aufspannen: langsam sinken, Wind treibt ab, kein Fallschaden |
+| Notfall-Rollback | Not-Teleport | Springt an einen zufälligen sicheren Ort und beendet den Zug |
+| Headhunter | Magnet | Steht 3 Runden herum und zieht Geschosse in seiner Nähe an |
+| Kamera aus | Unsichtbarkeit | Das ganze Team ist unsichtbar (auch für die KI), bis es wieder etwas abfeuert |
+| Credits klauen | Stehlen | Klaut einem Gegnerteam eine zufällige Waffe |
+| Performance Review | Verurteilung | Gegner anklicken: Nach der nächsten Runde verliert er die Hälfte seiner Nerven |
+| Standup-Applaus | Anbetung | Alle eigenen Devs bekommen +15 Nerven |
 
 ![Feuer und rm -rf](docs/screenshots/11-feuer-und-rm-rf.png)
 

@@ -3,9 +3,16 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 1.5.0
+  VERSION: 1.6.0
 
   CHANGELOG
+  1.6.0 – Neue Utilities:
+    - Golden Parachute (Fallschirm, Wind treibt ab, kein Fallschaden), Notfall-Rollback (Not-Teleport)
+    - Headhunter (zieht 3 Runden lang Geschosse an), Kamera aus (Team unsichtbar bis zum nächsten Schuss,
+      die KI sieht es auch nicht), Credits klauen (Waffe eines Gegners stehlen)
+    - Performance Review (Gegner verliert nach der nächsten Runde die Hälfte seiner Nerven),
+      Standup-Applaus (alle eigenen Devs +15 Nerven)
+    - Waffenmenü kompakter (7 Zeilen)
   1.5.0 – Neue Waffen:
     - Auto-Deploy (Lenkrakete per Klick), Senior Rubber Duck (fliegt, ←/→ lenken)
     - Merge-Konflikt (Giftwolke) und Allen antworten (Mail-Regen mit Gift): Vergiftete verlieren
@@ -148,7 +155,7 @@
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -1324,7 +1331,7 @@ class Dev {
         if (!PHYSICS.onGround(t, this.x, this.y)) this.launch(0, 0, this.jet ? 'jet' : 'fall');
         else if (c) this.groundControl(t, c);
       }
-      if (!this.grounded) { if (this.jet && c) this.jetControl(c); this.airStep(t); }
+      if (!this.grounded) { if (this.jet && c) this.jetControl(c); if (this.chute && this.vy > 0 && c) this.vx = clamp(this.vx + (c.right ? 0.06 : 0) - (c.left ? 0.06 : 0), -1.6, 1.6); this.airStep(t); }
     }
     if (!this.dead && this.y - 6 > t.devnullY) GAME.killDev(this, 'devnull');
   }
@@ -1383,6 +1390,7 @@ class Dev {
 
   airStep(t) {
     this.vy = Math.min(this.vy + CONFIG.GRAVITY, CONFIG.MAX_FALL);
+    if (this.chute && this.vy > 0) { this.vy = Math.min(this.vy, 1.3); this.vx += GAME.wind * 0.012; if (this.airMode !== 'chute') this.airMode = 'chute'; }
     if (this.airMode === 'flip') this.spin += 0.2;
     const n = Math.max(1, Math.ceil(Math.max(Math.abs(this.vx), Math.abs(this.vy))));
     const sx = this.vx / n, sy = this.vy / n;
@@ -1410,7 +1418,8 @@ class Dev {
   }
 
   landed(t) {
-    const impact = this.vy, noDamage = this.airMode === 'jet';
+    const impact = this.vy, noDamage = this.airMode === 'jet' || this.chute;
+    if (this.chute && this.vy >= 0) this.chute = false;
     if (this.airMode === 'knock' && impact > 3) {
       this.vy = -impact * 0.3; this.vx *= 0.55;
       if (impact > CONFIG.FALL_DMG_THRESHOLD && CONFIG.FALL_DMG_FACTOR > 0) this.hurt((impact - CONFIG.FALL_DMG_THRESHOLD) * CONFIG.FALL_DMG_FACTOR, 'fall');
@@ -1555,6 +1564,7 @@ class Dev {
         break;
     }
     if (this.jet) { g.fillStyle = '#6b4a2a'; g.fillRect(-7, -12, 3, 7); g.fillStyle = '#eee'; g.fillRect(-7, -13, 3, 1); }  // coffee tank
+    if (this.chute && !this.grounded && this.vy > 0) { g.fillStyle = '#ffd23f'; g.fillRect(-12, -40, 24, 5); g.fillRect(-10, -42, 20, 2); g.fillStyle = '#c9a24a'; g.fillRect(-12, -36, 24, 1); g.strokeStyle = '#ddd'; g.lineWidth = 1; g.beginPath(); g.moveTo(-11, -35); g.lineTo(-2, -14); g.moveTo(11, -35); g.lineTo(2, -14); g.stroke(); }
     if (this.tool && this.tool.kind === 'drill') {
       g.fillStyle = '#888'; g.fillRect(-1, -2, 3, 6); g.fillStyle = (GAME.tick >> 1) & 1 ? '#ccc' : '#666'; g.fillRect(0, 3, 1, 3);
     }
@@ -1632,6 +1642,7 @@ class Projectile {
       for (let i = 0; i < 8; i++) GAME.particle({ x: this.x, y: this.y, vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, life: 18, size: 3, color: '#ff8c1a', kind: 'fire' });
       return;
     }
+    for (const m of GAME.props) if (m instanceof Headhunter && !m.dead) m.pull(this);
     if (this.target && this.age > 16 && this.age < 420) {
       // steer towards the target point, ignore gravity and wind
       const want = Math.atan2(this.target.y - this.y, this.target.x - this.x), cur = Math.atan2(this.vy, this.vx);
@@ -1983,6 +1994,26 @@ class Cronjob extends Prop {
   }
 }
 
+// Headhunter: pulls projectiles towards itself for 3 rounds
+class Headhunter extends Prop {
+  constructor(x, y) { super(x, y, 6, 18); this.rounds = 3; this.pulse = 0; }
+  update(t) { this.physics(t); this.pulse++; }
+  onExplosion(x, y, r, dmg) { if (dmg > 6) GAME.later(3, () => { if (!this.dead) { this.dead = true; GAME.explode(this.x, this.y - 8, 16, 8, 3, null); GAME.floater(this.x, this.y - 30, 'Headhunter: abgelehnt.', '#ff9be8', 12); } }); }
+  pull(p) {
+    const dx = this.x - p.x, dy = this.y - 10 - p.y, d2 = dx * dx + dy * dy;
+    if (d2 > 240 * 240 || d2 < 16) return;
+    const k = 0.18 / Math.max(1, Math.sqrt(d2) / 40);
+    p.vx += dx / Math.sqrt(d2) * k; p.vy += dy / Math.sqrt(d2) * k;
+  }
+  draw(g) {
+    const x = Math.round(this.x), y = Math.round(this.y);
+    g.strokeStyle = `rgba(255,107,214,${0.15 + 0.1 * Math.sin(this.pulse / 8)})`; g.lineWidth = 1; g.beginPath(); g.arc(x, y - 10, 30 + (this.pulse % 40), 0, 7); g.stroke();
+    g.fillStyle = '#2a2e38'; g.fillRect(x - 5, y - 18, 10, 18); g.fillStyle = '#f0c8a0'; g.fillRect(x - 3, y - 24, 6, 6);
+    g.fillStyle = '#111'; g.fillRect(x - 3, y - 22, 6, 1); g.fillStyle = '#ff6bd6'; g.fillRect(x - 1, y - 16, 2, 7);
+    g.fillStyle = '#ff6bd6'; g.fillRect(x + 5, y - 14, 5, 7); g.fillStyle = '#c4161c'; g.fillRect(x + 6, y - 14, 3, 7);   // magnet
+  }
+}
+
 class Quake {
   constructor() { this.ticks = 240; this.dead = false; this.blocking = true; this.focus = false; AUDIO.rumble(); }
   update() {
@@ -2289,6 +2320,67 @@ const WEAPONS = {
       GAME.floater(dev.x, dev.y - 40, any ? '*anstups* Hast du kurz?' : 'ping: keine Antwort', '#ddd', 12); AUDIO.thwack(any);
     },
   },
+  // ---- v1.6.0 utilities ----
+  parachute: {
+    name: 'Golden Parachute', origin: 'Fallschirm', abbr: 'CHUTE', color: '#ffd23f', desc: 'Im Fall aufspannen: langsam sinken, Wind treibt ab, ←/→ lenken, kein Fallschaden.',
+    mode: 'instant', aim: false, utility: true, airOk: true, ammo: 2, crate: true, cratePool: true,
+    fire(dev) { dev.chute = true; dev.jet = null; if (dev.rope) dev.releaseRope(); dev.say(dev.grounded ? 'Abfindung gesichert.' : 'Ich steig dann mal aus.'); AUDIO.blip(1.2); },
+  },
+  rollback: {
+    name: 'Notfall-Rollback', origin: 'Not-Teleport', abbr: 'ROLLB', color: '#3fe0e0', desc: 'Springt an einen zufälligen sicheren Ort. Beendet den Zug.',
+    mode: 'instant', aim: false, airOk: true, endsTurn: true, ammo: 1, crate: true, cratePool: true,
+    fire(dev) {
+      const s = GAME.safeSpot(dev);
+      if (!s) { GAME.floater(dev.x, dev.y - 40, 'Kein Backup gefunden.', '#ff8a8a', 12); return false; }
+      for (let i = 0; i < 20; i++) GAME.particle({ x: dev.x, y: dev.y - 9, vx: (Math.random() - 0.5) * 3, vy: (Math.random() - 0.5) * 3, life: 30, size: 3, color: '#3fe0e0', kind: 'fire' });
+      dev.x = s.x; dev.y = s.y; dev.rope = null; dev.jet = null; dev.launch(0, 0, 'fall');
+      dev.say('git reset --hard HEAD~1'); AUDIO.teleport();
+    },
+  },
+  headhunter: {
+    name: 'Headhunter', origin: 'Magnet', abbr: 'HUNT', color: '#ff6bd6', desc: 'Stellt einen Headhunter auf. 3 Runden lang zieht er Geschosse in seiner Nähe an.',
+    mode: 'instant', aim: false, retreatNow: true, ammo: 1, crate: true, cratePool: true,
+    fire(dev) {
+      const t = GAME.terrain, x = [14, 9, -12, 0].map(o => Math.round(dev.x + dev.facing * o)).find(x => !t.solid(x, dev.y - 16) && !t.solid(x - 5, dev.y - 16) && !t.solid(x + 5, dev.y - 16));
+      if (x === undefined) { GAME.floater(dev.x, dev.y - 40, 'Kein Platz.', '#ff8a8a', 12); return false; }
+      GAME.props.push(new Headhunter(x, dev.y - 16)); dev.say('Hast du kurz Zeit für ein spannendes Angebot?'); AUDIO.thwack(true);
+    },
+  },
+  kameraaus: {
+    name: 'Kamera aus', origin: 'Unsichtbarkeit', abbr: 'CAM-0', color: '#556070', desc: 'Das ganze Team wird unsichtbar, bis es wieder etwas abfeuert.',
+    mode: 'instant', aim: false, utility: true, airOk: true, ammo: 1, crate: true, cratePool: true,
+    fire(dev) { const tm = GAME.teamOf(dev); tm.invisible = true; GAME.banner(`Team ${tm.def.name} hat die Kamera ausgeschaltet.`, '#9aa6b2'); AUDIO.blip(0.6); },
+  },
+  creditklauen: {
+    name: 'Credits klauen', origin: 'Stehlen', abbr: 'STEAL', color: '#e0b070', desc: 'Klaut einem gegnerischen Team eine zufällige Waffe samt Ladung.',
+    mode: 'instant', aim: false, utility: true, airOk: true, ammo: 1, crate: true, cratePool: true,
+    fire(dev) {
+      const mine = GAME.teamOf(dev), loot = [];
+      for (const tm of GAME.teams) if (tm !== mine && tm.alive) for (const [k, n] of Object.entries(tm.ammo)) if (n > 0 && n !== Infinity && k !== 'creditklauen') loot.push([tm, k]);
+      if (!loot.length) { GAME.floater(dev.x, dev.y - 40, 'Nichts zu holen.', '#aaa', 12); return false; }
+      const [tm, k] = pick(loot);
+      tm.ammo[k]--; if (mine.ammo[k] !== Infinity) mine.ammo[k] = (mine.ammo[k] || 0) + 1;
+      GAME.banner(`${dev.name} präsentiert „${WEAPONS[k].name}“ von Team ${tm.def.name} als eigene Idee.`, '#e0b070'); AUDIO.blip(1.5);
+    },
+  },
+  pip: {
+    name: 'Performance Review', origin: 'Verurteilung', abbr: 'PIP', color: '#ff3b3b', desc: 'Gegnerischen Dev anklicken: Am Ende der nächsten Runde verliert er die Hälfte seiner Nerven.',
+    mode: 'target', ammo: 1, crate: true, cratePool: true,
+    fire(dev, { target }) {
+      const v = GAME.devs.filter(d => !d.dead && d.teamKey !== dev.teamKey).sort((a, b) => Math.hypot(a.x - target.x, a.y - 9 - target.y) - Math.hypot(b.x - target.x, b.y - 9 - target.y))[0];
+      if (!v || Math.hypot(v.x - target.x, v.y - 9 - target.y) > 40) { GAME.floater(target.x, target.y, 'Bitte einen Gegner anklicken.', '#ff8a8a', 12); return false; }
+      v.pip = GAME.round + 1; GAME.floater(v.x, v.y - 44, 'Termin mit HR: nächste Runde', '#ff8a8a', 13); v.say('Oh nein, ein Kalendereintrag …');
+    },
+  },
+  applaus: {
+    name: 'Standup-Applaus', origin: 'Anbetung', abbr: 'CLAP', color: '#7dffa8', desc: 'Das ganze Team bekommt Lob: alle eigenen Devs +15 Nerven.',
+    mode: 'instant', aim: false, retreatNow: true, ammo: 1, crate: true, cratePool: true,
+    fire(dev) {
+      for (const d of GAME.teamOf(dev).devs) if (!d.dead) { d.nerves = Math.min(d.nerves + 15, GAME.deadline ? 26 : 999); GAME.floater(d.x, d.y - 40, '+15 Lob', '#7dffa8', 12); }
+      if (dev.poison) dev.poison = false;
+      dev.say('Danke an alle, war echt ein Teamerfolg!'); AUDIO.choir();
+    },
+  },
   kuendigung: {
     name: 'Kündigung', origin: 'Aufgeben', abbr: 'QUIT', color: '#eee', desc: 'Das Team gibt auf.',
     mode: 'instant', aim: false, endsTurn: true, ammo: Infinity, crate: false,
@@ -2302,7 +2394,8 @@ const WEAPON_GRID = [
   ['hotfix', 'forcepush', 'refactoring', 'duck', 'seniorduck', 'breaking'],
   ['airstrike', 'monolith', 'reorg', 'mergekonflikt', 'replyall', 'legacy'],
   ['spammail', 'rageuppercut', 'burnoutball', 'anstupsen', 'cronjob', 'deepdive'],
-  ['grep', 'workaround', 'lankabel', 'kaffee', 'homeoffice'],
+  ['grep', 'workaround', 'lankabel', 'kaffee', 'homeoffice', 'parachute'],
+  ['rollback', 'headhunter', 'kameraaus', 'creditklauen', 'pip', 'applaus'],
   ['meeting', 'kuendigung'],
 ];
 
@@ -2345,6 +2438,13 @@ const ICONS = {
   rageuppercut: ['....o..o....', '...oyooyo...', '....oyyo....', '....tttt....', '...tttttt...', '...tktktt...', '...tttttt...', '....tttt....', '....tttt....', '....nnnn....', '....nnnn....', '............'],
   burnoutball: ['............', '....oooo....', '..oooyyoo...', '.ooyyyyyoo..', '.oyywwyyyo..', '.oyywwyyyo..', '.ooyyyyyoo..', '..oooyyoo...', '....oooo....', '.o.....o....', 'o.o...o.....', '............'],
   anstupsen:   ['............', '............', '..........s.', '.........sss', 'ttttttttt.s.', 'tttttttttk..', 'ttttt.......', '.ttt........', '............', '............', '............', '............'],
+  parachute:   ['..yyyyyyyy..', '.yyyyyyyyyy.', 'yyyyyyyyyyyy', 'w..w....w..w', '.w..w..w..w.', '..w..ww..w..', '...w.ww.w...', '....wttw....', '.....bb.....', '....bbbb....', '.....bb.....', '....b..b....'],
+  rollback:    ['............', '...cccccc...', '..c......c..', '.c...kk...c.', 'c...k..k...c', 'c..k....k..c', 'cccc....k..c', '.cc.....k..c', '..c....k...c', '......k...c.', '....kk...c..', '...cccccc...'],
+  headhunter:  ['....tttt....', '....tkkt....', '....tttt....', '...kkkkkk...', '..kkkmmkkk..', '..kkkmmkkk..', '..kkkmmkkk.m', '..kkkkkkkkrm', '...kk..kk.rm', '...kk..kk..m', '...kk..kk...', '..kkk..kkk..'],
+  kameraaus:   ['............', '.kkkkkkkk...', '.kzzzzzzk.k.', '.kzzzzzzkkk.', '.kzzzzzzkkk.', '.kzzzzzzk.k.', '.kkkkkkkk...', '............', 'r.........r.', '.r.......r..', '..rrrrrrr...', '............'],
+  creditklauen: ['............', '....yyyy....', '...yttttyy..', '..yttyyttyy.', '..ytyyyytyy.', '..yttyyttyy.', '...yttttyy..', '....yyyy....', '.kk.........', 'kkkk........', '.kkkkk......', '..kkkk......'],
+  pip:         ['..wwwwwwww..', '..wkkkkkkw..', '..wwwwwwww..', '..wkkkkw.w..', '..wwwwwwww..', '..wkkkw..w..', '..wwwwwwww..', '..wrrrrrrw..', '..wrwwwwrw..', '..wrrrrrrw..', '..wwwwwwww..', '............'],
+  applaus:     ['............', '.g..y..y..g.', '..g......g..', '............', '.tt......tt.', 'tttt....tttt', 'tttt.yy.tttt', '.ttt....ttt.', '..tt....tt..', '...t....t...', '............', '............'],
 };
 ICON_PAL.f = '#f0c8a0';
 const ICON_CACHE = {};
@@ -2496,7 +2596,7 @@ const AI = {
     const { dev, tm, L } = b;
     let best = null;
     const consider = (plan) => { if (!best || plan.score > best.score) best = plan; };
-    const enemies = G.devs.filter(d => !d.dead && d.teamKey !== dev.teamKey);
+    const enemies = G.devs.filter(d => !d.dead && d.teamKey !== dev.teamKey && !G.hidden(d));
     const has = k => L.weapons.includes(k) && G.ammoOf(tm, WEAPONS[k]) > 0;
     let budget = 0;
     for (const key of ['gitpush', 'merge', 'forkbomb', 'rmrf', 'flamewar']) {
@@ -2688,6 +2788,7 @@ const UI = {
     const x = Math.round(d.x), top = Math.round(d.y) - DEV_H;
     this.text(g, d.name, x, top - 18, { size: 11, color: d.team.color, align: 'center' });
     if (d.poison) this.text(g, '<<<', x + 24, top - 7, { size: 9, color: '#9be564', bold: true, shadow: false });
+    if (d.pip) this.text(g, 'HR', x - 26, top - 7, { size: 9, color: '#ff5b5b', bold: true, shadow: false });
     const bw = 34;
     g.fillStyle = '#000'; g.fillRect(x - bw / 2 - 1, top - 13, bw + 2, 5);
     g.fillStyle = '#3a1010'; g.fillRect(x - bw / 2, top - 12, bw, 3);
@@ -2819,7 +2920,7 @@ const UI = {
 
   // ---- weapon menu (grid) ----
   menuGeom() {
-    const tw = 64, th = 46, gap = 4, cols = 6;
+    const tw = 64, th = 40, gap = 4, cols = 6;
     const w = cols * (tw + gap) + 16, h = WEAPON_GRID.length * (th + gap) + 74;
     return { x: CONFIG.VIEW_W - w - 14, y: 60, w, h, tw, th, gap };
   },
@@ -3606,6 +3707,7 @@ const GAME = {
     if (tm.ammo[w.key] !== Infinity) tm.ammo[w.key]--;
     d.stats.shots++;
     if (w.utility) return;
+    if (tm.invisible) { tm.invisible = false; GAME.banner(`Team ${tm.def.name} ist wieder auf Sendung.`, '#9aa6b2'); }
     this.shotsFired++; tm.lockedWeapon = w.key;
     CAMERA.follow();
     if (w.endsTurn) { this.endTurn(); return; }
@@ -3632,12 +3734,33 @@ const GAME = {
     }
   },
 
+  // "Kamera aus": devs of an invisible team are hidden from everyone else
+  hidden(d) { const tm = this.teamOf(d), at = this.activeTeam(); return !!(tm && tm.invisible && !d.dead && at !== tm && this.state !== 'over'); },
+  // random safe spot for Notfall-Rollback
+  safeSpot(dev) {
+    const t = this.terrain;
+    for (let k = 0; k < 200; k++) {
+      const x = Math.round(t.w * (0.08 + Math.random() * 0.84)), ss = t.surfacesAt(x, 30).filter(y => y < t.devnullY - 80);
+      if (!ss.length) continue;
+      const y = pick(ss);
+      if (PHYSICS.bodyHits(t, x, y) || this.devs.some(o => o !== dev && !o.dead && Math.hypot(o.x - x, o.y - y) < 80)) continue;
+      if (this.props.some(p => p instanceof Mine && !p.dead && Math.abs(p.x - x) < 30 && Math.abs(p.y - y) < 20)) continue;
+      return { x, y };
+    }
+    return null;
+  },
   // things that happen between two turns: Cronjobs fire, Merge-Konflikt poison at the end of a round
   betweenTurns() {
     let acted = false;
     for (const p of this.props) if (p instanceof Cronjob && !p.dead && p.run()) acted = true;
     if (this.roundTurns + 1 >= this.roundSize) {
       for (const d of this.devs) if (!d.dead && d.poison && d.nerves > 1) { d.hurt(Math.min(5, Math.ceil(d.nerves) - 1), 'poison'); acted = true; }
+      for (const d of this.devs) if (!d.dead && d.pip && this.round >= d.pip) {
+        d.pip = 0; const cut = Math.floor(d.nerves / 2);
+        GAME.floater(d.x, d.y - 56, 'Performance Review: „Erwartungen nicht erfüllt“', '#ff8a8a', 12);
+        if (cut > 0) d.hurt(cut, 'pip'); acted = true;
+      }
+      for (const p of this.props) if (p instanceof Headhunter && !p.dead && --p.rounds <= 0) { p.dead = true; GAME.floater(p.x, p.y - 30, 'Headhunter zieht weiter.', '#ff9be8', 12); }
     }
     return acted;
   },
@@ -4135,7 +4258,7 @@ function render() {
   g.save(); g.translate(-cx, -cy);
   const active = GAME.activeDev();
   for (const p of GAME.props) p.draw(g);
-  for (const d of GAME.devs) d.draw(g, d === active);
+  for (const d of GAME.devs) { const hid = GAME.hidden(d); if (hid) g.globalAlpha = 0.12; d.draw(g, d === active); g.globalAlpha = 1; }
   for (const p of GAME.projectiles) p.draw(g);
   for (const e of GAME.effects) e.draw(g);
   for (const f of GAME.fires) {
@@ -4156,7 +4279,7 @@ function render() {
   }
   g.globalAlpha = 1;
   drawDevNull(g, t);
-  for (const d of GAME.devs) UI.drawDevOverlay(g, d, d === active);
+  for (const d of GAME.devs) if (!GAME.hidden(d)) UI.drawDevOverlay(g, d, d === active);
   for (const f of GAME.floaters) UI.text(g, f.text, f.x, f.y, { size: f.size, color: f.color, align: 'center', bold: true });
   UI.drawTargeting(g);
   g.restore();
