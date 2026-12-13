@@ -3,9 +3,19 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 1.3.0
+  VERSION: 1.4.0
 
   CHANGELOG
+  1.4.0 – Schema-Editor, Fort-Modus, Karriereleiter:
+    - Schema-Editor (schema --edit, im Setup und in config): Zugzeit, Rückzug, Start-Nerven,
+      Deadline-Runde und -Flut, Kistenrate, Minen, Server-Racks, Klimaanlage, Fallschaden,
+      Munitionsmodus und Startmunition pro Waffe; Presets Einsteiger/Standard/Profi,
+      jede Änderung wird als eigenes Schema gespeichert
+    - Fort-Modus im Weltgenerator: jedes Team startet in einer eigenen Abteilungs-Festung
+      mit Zinnen, Turm, Hallen und Teamflagge
+    - Siebte Kartenform "Karriereleiter": hoher Schacht mit Stufen, steigt schneller in der Deadline
+    - Lange Menülisten scrollen (Mausrad, Pfeile, Touch-Knöpfe ▲ ▼)
+    - URL-Optionen &form=vertical und &fort
   1.3.0 – Welten & Weltgenerator:
     - 6 Kartenformen: Burndown-Hügel, Microservices (schwebende Inseln), Tech-Debt-Höhle
       (Decke, Tropfsteine, Säulen, Oberlichter), Abteilungs-Silos (Türme + Brücken),
@@ -131,7 +141,7 @@
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -588,6 +598,7 @@ canvas.addEventListener('mousemove', e => {
   }
 });
 canvas.addEventListener('mouseleave', () => { INPUT.mouse.inside = false; });
+canvas.addEventListener('wheel', e => { if (APP.screen === 'menu' && !BOSS.on) { e.preventDefault(); MENUS.scrollBy(Math.sign(e.deltaY)); } }, { passive: false });
 
 /* =====================================================================
    TOUCH  (mobile: on-screen buttons press virtual keys; tap = click; drag = camera)
@@ -603,7 +614,14 @@ const TOUCH = {
   buttons() {
     if (!this.active) return [];
     if (BOSS.on) return [{ id: 'boss', key: 'Escape', x: 1200, y: 60, r: 36, label: 'ZURÜCK' }];
-    if (APP.screen === 'menu') return [{ id: 'fs', x: 1220, y: 44, r: 34, label: 'VOLLBILD', small: true, action: () => this.toggleFullscreen() }];
+    if (APP.screen === 'menu') {
+      const B = [{ id: 'fs', x: 1220, y: 44, r: 34, label: 'VOLLBILD', small: true, action: () => this.toggleFullscreen() }];
+      if (MENUS.items().length > MENUS.ROWS) {
+        B.push({ id: 'mup', x: 1220, y: 240, r: 30, label: '▲', action: () => MENUS.scrollBy(-5) });
+        B.push({ id: 'mdn', x: 1220, y: 560, r: 30, label: '▼', action: () => MENUS.scrollBy(5) });
+      }
+      return B;
+    }
     const B = [];
     B.push({ id: 'boss', key: 'Escape', x: 156, y: 84, r: 22, label: 'IDE' });
     if (GAME.state === 'over') {
@@ -770,11 +788,12 @@ const WORLDGEN = {
     towers:  { name: 'Abteilungs-Silos',    desc: 'Steile Türme mit flachen Dächern, dazwischen Abgründe und wackelige Brücken.' },
     canyon:  { name: 'Kommunikationsgraben', desc: 'Zwei Hochplateaus, dazwischen eine tiefe Schlucht. Manchmal führt eine Brücke hinüber.' },
     pyramid: { name: 'Hierarchie-Pyramide', desc: 'Ein Berg aus Treppenstufen. Ganz oben sitzt die Geschäftsführung.' },
+    vertical: { name: 'Karriereleiter',      desc: 'Ein hoher Schacht mit Stufen links und rechts. Wer oben steht, wirft besser.' },
   },
   levels: ['wenig', 'normal', 'viele'],
   roughNames: ['flach', 'normal', 'wild'],
   sizes: { small: { name: 'klein', w: 1700, h: 1000 }, normal: { name: 'normal', w: 2560, h: 1280 }, large: { name: 'groß', w: 3400, h: 1400 } },
-  defaults() { return { layout: 'random', caves: 1, islands: 1, rough: 1, size: 'normal' }; },
+  defaults() { return { layout: 'random', caves: 1, islands: 1, rough: 1, size: 'normal', fort: false }; },
   // fill in 'random' choices from the seed so a seed always gives the same map
   resolve(seed, o = {}) {
     const r = mulberry32((seed ^ 0x51A7E) >>> 0), keys = Object.keys(this.layouts);
@@ -782,7 +801,12 @@ const WORLDGEN = {
     if (!this.layouts[d.layout]) d.layout = keys[Math.floor(r() * keys.length)];
     return d;
   },
-  label(o) { return this.layouts[o.layout] ? this.layouts[o.layout].name : 'zufällig'; },
+  label(o) { return o.fort ? 'Abteilungs-Festungen' : this.layouts[o.layout] ? this.layouts[o.layout].name : 'zufällig'; },
+  // map size in px; the vertical map is tall instead of wide
+  dims(o, w, h) {
+    if (o.layout === 'vertical' && !o.fort) return { w: Math.round(w * 0.42 + 340), h: Math.round(h * 1.5 + 680) };
+    return { w, h };
+  },
 
   // 1D height profile (y of the ground per column); h + 40 = no ground (void)
   surface(layout, w, h, s, rnd, rough, gen) {
@@ -790,6 +814,7 @@ const WORLDGEN = {
     const n = x => fbm1(x / 420, s, 3) * 0.6 + fbm1(x / 130, s + 5, 3) * 0.3 + fbm1(x / 40, s + 9, 2) * 0.1;
     const fine = x => (fbm1(x / 36, s + 13, 2) - 0.5) * 14 * amp;
     const edgeFall = () => { for (let x = 0; x < w; x++) { const t = x / w, e = smoothstep(0, 0.07, t) * smoothstep(0, 0.07, 1 - t); surf[x] = lerp(VOID, surf[x], e); } };
+    if (layout === 'vertical') { surf.fill(VOID); return surf; }   // built in generate()
     if (layout === 'islands') {   // ground is built from big floating blobs in generate()
       surf.fill(VOID);
       const k = 5 + Math.floor(rnd() * 3), span = w * 0.84 / k;
@@ -886,7 +911,7 @@ class Terrain {
     const surf = WORLDGEN.surface(L, w, h, s, rnd, o.rough, theme.gen);
     // cave ceiling (with skylights) – only for the cave layout
     let ceil = null;
-    if (L === 'cave') {
+    if (L === 'cave' && !o.fort) {
       ceil = new Float32Array(w);
       const lights = [];
       for (let i = 0, k = 1 + Math.floor(rnd() * 2); i < k; i++) lights.push({ c: w * (0.2 + 0.6 * (i + rnd()) / k), hw: 70 + rnd() * 60 });
@@ -905,8 +930,8 @@ class Terrain {
         }
       }
     }
-    // 2) fill + caves (2D noise, never too close to the surface)
     const caveThr = theme.gen.cave + [0.09, 0, -0.07][o.caves];
+    // 2) fill + caves (2D noise, never too close to the surface)
     for (let x = 0; x < w; x++) {
       const top = Math.max(0, Math.ceil(surf[x]));
       for (let y = top; y < h; y++) {
@@ -938,15 +963,62 @@ class Terrain {
       }
     };
     // shape extras
-    if (surf.blobs) for (let i = 0; i < surf.blobs.length; i++) {
+    // custom-built shapes: Fort-Modus (one fortress per team) and the vertical "Karriereleiter"
+    if (o.fort || L === 'vertical') surf.fill(VOID);
+    const rect = (x0, y0, x1, y1, v = 1) => { for (let y = Math.max(0, y0 | 0); y < Math.min(h, y1); y++) for (let x = Math.max(0, x0 | 0); x < Math.min(w, x1); x++) mask[y * w + x] = v; };
+    this.forts = null;
+    if (o.fort) {
+      const n = clamp(o.teams || 2, 2, 4), span = w * 0.9 / n;
+      this.forts = []; mask.fill(0);
+      // low, broken no-man's-land between the forts
+      for (let x = 0; x < w; x++) { const t = x / w, e = smoothstep(0, 0.05, t) * smoothstep(0, 0.05, 1 - t); surf[x] = lerp(VOID, h * 0.8 + (fbm1(x / 90, s + 7, 3) - 0.5) * 120, e); }
+      for (let i = 0; i < n; i++) {
+        const cx = w * 0.05 + span * (i + 0.5), fw = span * (0.42 + rnd() * 0.08), x0 = cx - fw / 2 | 0, x1 = cx + fw / 2 | 0;
+        const top = h * (0.4 + rnd() * 0.08) | 0;
+        rect(x0, top, x1, h);
+        for (let x = x0; x < x1; x += 28) rect(x, top - 16, Math.min(x + 14, x1), top);              // battlements
+        const tw = 46 + rnd() * 20 | 0, tx = i < n / 2 ? x0 : x1 - tw;                              // keep (tower) at the outer side
+        rect(tx, top - 110, tx + tw, top);
+        for (let x = tx; x < tx + tw; x += 16) rect(x, top - 124, Math.min(x + 8, tx + tw), top - 110);
+        rect(tx + 10, top - 90, tx + tw - 10, top - 40, 0);                                          // tower room
+        rect(x0 + 30, top + 60, x1 - 30, top + 112, 0);                                              // great hall
+        rect(x0 + 50, top + 170, x1 - 50, top + 214, 0);                                             // cellar
+        rect(cx - 14 | 0, top + 112, cx + 14 | 0, top + 170, 0);                                     // stairwell
+        rect(i < n / 2 ? x1 - 34 : x0, top + 72, i < n / 2 ? x1 : x0 + 34, top + 112, 0);            // gate towards the enemy
+        this.forts.push({ x0: x0 + 6, x1: x1 - 6, top, flagX: tx + (tw >> 1), flagY: top - 124 });
+      }
+      for (let x = 0; x < w; x++) for (let y = Math.max(0, Math.ceil(surf[x])); y < h; y++) mask[y * w + x] = 1;
+    }
+    if (L === 'vertical' && !o.fort) {
+      // shaft walls left and right
+      for (let y = 0; y < h; y++) {
+        const tl = 26 + fbm1(y / 220, s + 61, 3) * 110 * [0.6, 1, 1.4][o.rough], tr = 26 + fbm1(y / 220, s + 67, 3) * 110 * [0.6, 1, 1.4][o.rough];
+        for (let x = 0; x < tl; x++) mask[y * w + x] = 1;
+        for (let x = Math.max(0, w - tr | 0); x < w; x++) mask[y * w + x] = 1;
+      }
+      // ledges sticking out of the walls, alternating sides ("Karrierestufen")
+      let y = 240, side = rnd() < 0.5 ? 0 : 1;
+      while (y < h - CONFIG.DEVNULL_OFFSET - 120) {
+        const len = w * (0.28 + rnd() * 0.24), th = 18 + rnd() * 18;
+        for (let x = 0; x < len; x++) {
+          const xx = side ? w - 1 - x : x, bump = (fbm1(x / 30, s + y, 2) - 0.5) * 12, taper = x > len - 30 ? (x - (len - 30)) * 0.4 : 0;
+          for (let k = taper | 0; k < th + bump; k++) { const yy = (y + k) | 0; if (yy >= 0 && yy < h) mask[yy * w + xx] = 1; }
+        }
+        if (rnd() < 0.55) blob(w * (0.35 + rnd() * 0.3), y + 70 + rnd() * 40, 40 + rnd() * 40, 10 + rnd() * 8, y);   // floating step in the middle
+        y += 150 + rnd() * 90; side = 1 - side;
+      }
+      // holes in the walls
+      for (let yy = 0; yy < h; yy++) for (let x = 0; x < w; x++) { const i = yy * w + x; if (mask[i] && fbm2(x / 60, yy / 60, s + 101, 3) > caveThr + 0.06) mask[i] = 0; }
+    }
+    if (surf.blobs && !o.fort) for (let i = 0; i < surf.blobs.length; i++) {
       const b = surf.blobs[i];
       blob(b.cx, b.cy, b.rx, b.ry, 900 + i);
       // holes inside the big islands
       for (let y = Math.max(0, b.cy - b.ry | 0); y < Math.min(h, b.cy + b.ry); y++) for (let x = Math.max(0, b.cx - b.rx | 0); x < Math.min(w, b.cx + b.rx); x++)
         if (y > b.cy - b.ry * 0.6 + 30 && fbm2(x / 70, y / 50, s + 101, 3) > caveThr + 0.04) mask[y * w + x] = 0;
     }
-    if (surf.bridges) for (const b of surf.bridges) plank(b.x0, b.x1, Math.max(surf[Math.max(0, b.x0 - 2)], surf[Math.min(w - 1, b.x1 + 2)]) + 2, 7);
-    if (surf.arch) {
+    if (surf.bridges && !o.fort) for (const b of surf.bridges) plank(b.x0, b.x1, Math.max(surf[Math.max(0, b.x0 - 2)], surf[Math.min(w - 1, b.x1 + 2)]) + 2, 7);
+    if (surf.arch && !o.fort) {
       const a = surf.arch;
       for (let x = Math.max(0, a.x0 | 0); x < Math.min(w, a.x1); x++) {
         const u = (x - a.x0) / (a.x1 - a.x0), yy = a.y + Math.sin(u * Math.PI) * -26;
@@ -954,7 +1026,7 @@ class Terrain {
       }
     }
     // 3) floating platforms ("Schreibtisch-Inseln")
-    const iBase = L === 'islands' ? theme.gen.islands + 2 : L === 'towers' ? 1 : theme.gen.islands;
+    const iBase = o.fort ? 1 : L === 'vertical' ? 0 : L === 'islands' ? theme.gen.islands + 2 : L === 'towers' ? 1 : theme.gen.islands;
     const count = Math.round((iBase + Math.floor(rnd() * 3)) * [0.35, 1, 1.8][o.islands] * w / 2560);
     for (let i = 0; i < count; i++) {
       const cx = w * (0.15 + rnd() * 0.7) | 0;
@@ -1334,7 +1406,7 @@ class Dev {
     const impact = this.vy, noDamage = this.airMode === 'jet';
     if (this.airMode === 'knock' && impact > 3) {
       this.vy = -impact * 0.3; this.vx *= 0.55;
-      if (impact > CONFIG.FALL_DMG_THRESHOLD) this.hurt((impact - CONFIG.FALL_DMG_THRESHOLD) * CONFIG.FALL_DMG_FACTOR, 'fall');
+      if (impact > CONFIG.FALL_DMG_THRESHOLD && CONFIG.FALL_DMG_FACTOR > 0) this.hurt((impact - CONFIG.FALL_DMG_THRESHOLD) * CONFIG.FALL_DMG_FACTOR, 'fall');
       AUDIO.land();
       return;
     }
@@ -1343,7 +1415,7 @@ class Dev {
     this.unstick(t);
     let guard = 0;
     while (!PHYSICS.onGround(t, this.x, this.y) && guard++ < 3 && !PHYSICS.bodyHits(t, this.x, this.y + 1)) this.y++;
-    if (!noDamage && impact > CONFIG.FALL_DMG_THRESHOLD) {
+    if (!noDamage && impact > CONFIG.FALL_DMG_THRESHOLD && CONFIG.FALL_DMG_FACTOR > 0) {
       this.hurt((impact - CONFIG.FALL_DMG_THRESHOLD) * CONFIG.FALL_DMG_FACTOR, 'fall');
       GAME.shake(3);
     }
@@ -2635,7 +2707,51 @@ const UI = {
    ===================================================================== */
 const SETTINGS = {
   volume: 60, music: 40, screenshake: true, particles: true, showHelp: true,
-  turnTime: 45, devsPerTeam: 3, deadlineRound: 8, ammo: 'standard',
+  turnTime: 45, devsPerTeam: 3, deadlineRound: 8, ammo: 'standard', scheme: 'standard',
+};
+/* ---- game schemes ("Schema"): rule presets + an own, saved scheme ---- */
+const SCHEME_FIELDS = [
+  { key: 'turnTime', label: 'zugzeit (daily standup)', vals: [15, 20, 30, 45, 60, 90], fmt: v => v + ' s', desc: 'Wie lange ein Zug dauert.' },
+  { key: 'retreatTime', label: 'rückzugszeit', vals: [0, 1, 2, 3, 5, 8], fmt: v => v + ' s', desc: 'Zeit zum Weglaufen nach dem Schuss.' },
+  { key: 'startNerves', label: 'start-nerven', vals: [50, 75, 100, 150, 200], fmt: v => String(v), desc: 'Nerven jedes Devs zu Beginn.' },
+  { key: 'deadlineRound', label: 'deadline nach', vals: [3, 4, 5, 6, 8, 10, 12, 15, 20], fmt: v => v + ' Runden', desc: 'Ab dieser Runde steigt /dev/null.' },
+  { key: 'deadlineRise', label: 'deadline-flut', vals: [14, 20, 28, 36, 50], fmt: v => v + ' px pro Runde', desc: 'Wie schnell /dev/null in der Deadline steigt.' },
+  { key: 'crateChance', label: 'jira-tickets', vals: [0, 0.2, 0.3, 0.45, 0.6, 0.8, 1], fmt: v => Math.round(v * 100) + ' % pro Zug', desc: 'Chance auf eine Kiste pro Zug.' },
+  { key: 'mines', label: 'legacy-code-minen', vals: [0, 2, 3, 5, 8, 12], fmt: v => String(v), desc: 'Minen auf der Karte zu Beginn.' },
+  { key: 'barrels', label: 'server-racks', vals: [0, 2, 3, 4, 6, 10], fmt: v => String(v), desc: 'Explosive Racks auf der Karte zu Beginn.' },
+  { key: 'windMax', label: 'klimaanlage', vals: [0, 0.5, 1], fmt: v => ({ 0: 'aus', 0.5: 'schwach', 1: 'voll' })[v], desc: 'Maximale Windstärke.' },
+  { key: 'fallDmg', label: 'fallschaden', vals: [0, 0.5, 1, 1.5], fmt: v => v ? Math.round(v * 100) + ' %' : 'aus', desc: 'Schaden durch tiefe Stürze.' },
+  { key: 'ammo', label: 'munition', vals: ['standard', 'infinite', 'crates'], fmt: v => ({ standard: 'Standard', infinite: '∞ für alle', crates: 'nur aus Kisten' })[v], desc: 'Standard nutzt die Werte pro Waffe (siehe unten).' },
+];
+const AMMO_VALS = [0, 1, 2, 3, 5, 9, -1];   // -1 = unlimited
+const SCHEME = {
+  presets: {
+    einsteiger: { name: 'Einsteiger', turnTime: 60, retreatTime: 5, startNerves: 150, deadlineRound: 12, deadlineRise: 20, crateChance: 0.6, mines: 2, barrels: 3, windMax: 0.5, fallDmg: 0.5, ammo: 'standard', weaponAmmo: {} },
+    standard:   { name: 'Standard', turnTime: 45, retreatTime: 3, startNerves: 100, deadlineRound: 8, deadlineRise: 28, crateChance: 0.45, mines: 5, barrels: 4, windMax: 1, fallDmg: 1, ammo: 'standard', weaponAmmo: {} },
+    profi:      { name: 'Profi', turnTime: 30, retreatTime: 2, startNerves: 100, deadlineRound: 6, deadlineRise: 36, crateChance: 0.3, mines: 8, barrels: 6, windMax: 1, fallDmg: 1.5, ammo: 'standard', weaponAmmo: { airstrike: 0, holy: 0, rmrf: 0, monolith: 0 } },
+  },
+  custom: null,
+  order() { return ['einsteiger', 'standard', 'profi', 'eigenes']; },
+  current() { return SETTINGS.scheme === 'eigenes' && this.custom ? this.custom : this.presets[SETTINGS.scheme] || this.presets.standard; },
+  name() { return SETTINGS.scheme === 'eigenes' ? 'Eigenes' : this.current().name; },
+  // any change turns the active preset into the own scheme (saved in localStorage)
+  edit(fn) {
+    if (SETTINGS.scheme !== 'eigenes') { this.custom = JSON.parse(JSON.stringify(this.current())); this.custom.name = 'Eigenes'; SETTINGS.scheme = 'eigenes'; }
+    fn(this.custom);
+    saveSettings();
+  },
+  cycle(key, d) { const f = SCHEME_FIELDS.find(x => x.key === key); this.edit(c => { const i = f.vals.indexOf(c[key]); c[key] = f.vals[clamp((i < 0 ? 0 : i) + d, 0, f.vals.length - 1)]; }); },
+  ammoOf(key) { const c = this.current(), v = c.weaponAmmo && c.weaponAmmo[key]; return v === undefined ? (WEAPONS[key].ammo === Infinity ? -1 : WEAPONS[key].ammo) : v; },
+  cycleAmmo(key, d) {
+    const cur = this.ammoOf(key), i = AMMO_VALS.indexOf(cur);
+    this.edit(c => { c.weaponAmmo = c.weaponAmmo || {}; c.weaponAmmo[key] = AMMO_VALS[clamp((i < 0 ? AMMO_VALS.findIndex(v => v >= cur) : i) + d, 0, AMMO_VALS.length - 1)]; });
+  },
+  apply(match) {
+    const c = this.current();
+    for (const f of SCHEME_FIELDS) match[f.key] = c[f.key];
+    match.weaponAmmo = { ...(c.weaponAmmo || {}) };
+    return match;
+  },
 };
 const CONTROLLERS = [null, 'intern', 'senior', 'staff'];
 const controllerName = c => c ? 'KI ' + AI_LEVELS[c].name : 'Mensch';
@@ -2647,7 +2763,7 @@ function applySettings() {
   AUDIO.setVolume(SETTINGS.volume / 100);
   MUSIC.setVolume(SETTINGS.music / 100);
 }
-function saveSettings() { const d = Storage.load(); d.settings = { ...SETTINGS }; Storage.save(d); }
+function saveSettings() { const d = Storage.load(); d.settings = { ...SETTINGS }; if (SCHEME.custom) d.customScheme = SCHEME.custom; Storage.save(d); }
 function saveTeamNames() {
   const d = Storage.load(); d.teamNames = {};
   for (const [k, t] of Object.entries(TEAMS)) if (t.name !== t.defaultName) d.teamNames[k] = t.name;
@@ -2657,6 +2773,8 @@ function loadPersistent() {
   const d = Storage.load();
   for (const t of Object.values(TEAMS)) t.defaultName = t.defaultName || t.name;
   if (d.settings) for (const k of Object.keys(SETTINGS)) if (d.settings[k] !== undefined) SETTINGS[k] = d.settings[k];
+  if (d.customScheme && typeof d.customScheme === 'object') SCHEME.custom = { ...SCHEME.presets.standard, ...d.customScheme, name: 'Eigenes' };
+  if (!SCHEME.order().includes(SETTINGS.scheme)) SETTINGS.scheme = 'standard';
   if (d.teamNames) for (const [k, n] of Object.entries(d.teamNames)) if (TEAMS[k] && typeof n === 'string' && n.trim()) TEAMS[k].name = n.slice(0, 18);
   applySettings();
 }
@@ -2679,7 +2797,7 @@ const MENUS = {
 
   open(screen) {
     if (this.screen === 'main') this.mainSel = this.sel;
-    this.screen = screen; this.sel = screen === 'main' ? (this.mainSel || 0) : 0; this.edit = null; this.msg = null; AUDIO.blip(1.3);
+    this.screen = screen; this.sel = screen === 'main' ? (this.mainSel || 0) : 0; this.scroll = 0; this.edit = null; this.msg = null; AUDIO.blip(1.3);
   },
   toMain() { APP.screen = 'menu'; this.open('main'); AUDIO.chargeStop(); },
 
@@ -2697,7 +2815,7 @@ const MENUS = {
     const opp = pick(others);
     this.launch({
       teams: ['backend', opp], devsPerTeam: 3, turnTime: 30, retreatTime: 3, deadlineRound: 5, deadlineRise: 34,
-      ammo: SETTINGS.ammo, mines: 3, barrels: 3, crateChance: 0.6, windMax: 1, ai: { [opp]: 'senior' },
+      ammo: SCHEME.current().ammo, weaponAmmo: { ...(SCHEME.current().weaponAmmo || {}) }, startNerves: 100, fallDmg: 1, mines: 3, barrels: 3, crateChance: 0.6, windMax: 1, ai: { [opp]: 'senior' },
       worldW: 1700, worldH: 1000, theme: 'random', world: WORLDGEN.defaults(),
     }, (Math.random() * 1e9) | 0);
   },
@@ -2706,9 +2824,9 @@ const MENUS = {
     const S = this.setup, ai = {};
     for (const sl of S.slots) if (sl.ctrl) ai[sl.team] = sl.ctrl;
     this.launch({
-      ...CONFIG.MATCH, teams: S.slots.map(s => s.team), devsPerTeam: S.size, turnTime: SETTINGS.turnTime,
-      deadlineRound: SETTINGS.deadlineRound, ammo: S.ammo, ai, theme: S.theme, world: { ...S.world },
-      worldW: WORLDGEN.sizes[S.world.size].w, worldH: WORLDGEN.sizes[S.world.size].h,
+      ...SCHEME.apply({ ...CONFIG.MATCH }), teams: S.slots.map(s => s.team), devsPerTeam: S.size,
+      ai, theme: S.theme, world: { ...S.world },
+      worldW: WORLDGEN.sizes[S.world.size].w, worldH: WORLDGEN.sizes[S.world.size].h,   // tall maps are derived in newMatch
     }, S.seed);
   },
 
@@ -2741,10 +2859,10 @@ const MENUS = {
         if (S.slots.length < 4) it.push({ label: '+ team hinzufügen', desc: 'Bis zu 4 Teams.', act: () => this.addSlot() });
         if (S.slots.length > 2) it.push({ label: '- letztes team entfernen', act: () => { S.slots.pop(); this.sel = Math.min(this.sel, this.items().length - 1); } });
         it.push({ label: 'devs pro team', value: () => String(S.size), left: () => { S.size = clamp(S.size - 1, 3, 5); }, right: () => { S.size = clamp(S.size + 1, 3, 5); } });
-        it.push({ label: 'welt --generate', value: () => `${S.theme === 'random' ? 'Thema zufällig' : THEMES[S.theme].name} · ${S.world.layout === 'random' ? 'Form zufällig' : WORLDGEN.layouts[S.world.layout].name} · ${S.seed}  ›`,
+        it.push({ label: 'welt --generate', value: () => `${S.theme === 'random' ? 'Thema zufällig' : THEMES[S.theme].name} · ${S.world.fort ? 'Fort-Modus' : S.world.layout === 'random' ? 'Form zufällig' : WORLDGEN.layouts[S.world.layout].name} · ${S.seed}  ›`,
           desc: 'Weltgenerator: Thema, Form, Höhlen, Inseln, Gelände, Größe und Seed, mit Vorschau. R: neuer Zufallsseed.', act: () => { this.open('world'); } });
-        it.push({ label: 'munition', value: () => ({ standard: 'Standard', infinite: '∞ für alle', crates: 'nur aus Kisten' })[S.ammo],
-          left: () => this.cycleAmmo(-1), right: () => this.cycleAmmo(1) });
+        it.push({ label: 'schema --edit', value: () => `${SCHEME.name()} · ${SCHEME.current().turnTime} s · ${SCHEME.current().startNerves} Nerven  ›`, desc: 'Regeln: Zugzeit, Nerven, Kisten, Minen, Munition pro Waffe, Presets.',
+          act: () => { this.schemaFrom = 'setup'; this.open('schema'); } });
         it.push({ label: 'git push origin match', desc: 'Los geht\'s.', act: () => this.startSetup(), accent: true });
         it.push({ label: 'cd ..', act: () => this.open('main') });
         return it;
@@ -2758,12 +2876,8 @@ const MENUS = {
           { label: 'screenshake', ...bool('screenshake') },
           { label: 'partikel', ...bool('particles') },
           { label: 'hilfe-box', ...bool('showHelp') },
-          { label: 'zugzeit (daily standup)', ...num('turnTime', 15, 90, 5, ' s') },
           { label: 'devs pro team', ...num('devsPerTeam', 3, 5, 1) },
-          { label: 'runden bis deadline', ...num('deadlineRound', 3, 20, 1) },
-          { label: 'munition', value: () => ({ standard: 'Standard', infinite: '∞ für alle', crates: 'nur aus Kisten' })[SETTINGS.ammo],
-            left: () => { SETTINGS.ammo = this.nextOf(['standard', 'infinite', 'crates'], SETTINGS.ammo, -1); this.changed(); },
-            right: () => { SETTINGS.ammo = this.nextOf(['standard', 'infinite', 'crates'], SETTINGS.ammo, 1); this.changed(); } },
+          { label: 'schema --edit', value: () => `${SCHEME.name()}  ›`, desc: 'Spielregeln und Munition pro Waffe, mit Presets.', act: () => { this.schemaFrom = 'config'; this.open('schema'); } },
           { label: 'cd ..', act: () => this.open('main') },
         ];
       }
@@ -2779,6 +2893,21 @@ const MENUS = {
         return it;
       }
       case 'stats': return [{ label: 'cd ..', act: () => this.open('main') }];
+      case 'schema': {
+        const it = [{ label: 'preset', value: () => SCHEME.name(), desc: 'Einsteiger, Standard, Profi oder dein eigenes Schema. Jede Änderung landet im eigenen Schema.',
+          left: () => { SETTINGS.scheme = this.nextOf(SCHEME.order().filter(k => k !== 'eigenes' || SCHEME.custom), SETTINGS.scheme, -1); this.changed(); },
+          right: () => { SETTINGS.scheme = this.nextOf(SCHEME.order().filter(k => k !== 'eigenes' || SCHEME.custom), SETTINGS.scheme, 1); this.changed(); } }];
+        for (const f of SCHEME_FIELDS) it.push({ label: f.label, value: () => f.fmt(SCHEME.current()[f.key]), desc: f.desc, left: () => SCHEME.cycle(f.key, -1), right: () => SCHEME.cycle(f.key, 1) });
+        it.push({ label: 'munition pro waffe', value: () => '›', desc: 'Startmunition jeder Waffe (gilt für Munition: Standard).', act: () => this.open('schemaAmmo') });
+        it.push({ label: 'cd ..', act: () => this.open(this.schemaFrom || 'setup') });
+        return it;
+      }
+      case 'schemaAmmo': {
+        const it = Object.values(WEAPONS).map(w => ({ label: w.name.toLowerCase(), value: () => { const v = SCHEME.ammoOf(w.key); return v < 0 ? '∞' : String(v); },
+          desc: w.desc || w.name, left: () => SCHEME.cycleAmmo(w.key, -1), right: () => SCHEME.cycleAmmo(w.key, 1) }));
+        it.push({ label: 'cd ..', act: () => this.open('schema') });
+        return it;
+      }
       case 'world': {
         const W = S.world, cyc = (k, list, d) => { W[k] = this.nextOf(list, W[k], d); };
         const lv = (k, names, desc) => ({ label: k === 'rough' ? 'gelände' : k === 'caves' ? 'höhlen' : 'inseln', value: () => names[W[k]], desc,
@@ -2787,11 +2916,13 @@ const MENUS = {
         return [
           { label: 'thema', value: () => S.theme === 'random' ? 'zufällig' : THEMES[S.theme].name, desc: 'Optik der Welt: Büro, Serverraum, Kantine, Legacy-Code oder Wald.', left: () => this.cycleTheme(-1), right: () => this.cycleTheme(1) },
           { label: 'form', value: () => W.layout === 'random' ? 'zufällig (aus dem Seed)' : WORLDGEN.layouts[W.layout].name,
-            desc: '', descFn: () => W.layout === 'random' ? 'Der Seed entscheidet, welche der 6 Formen es wird.' : WORLDGEN.layouts[W.layout].desc,
+            desc: '', descFn: () => W.layout === 'random' ? 'Der Seed entscheidet, welche der 7 Formen es wird.' : WORLDGEN.layouts[W.layout].desc,
             left: () => cyc('layout', forms, -1), right: () => cyc('layout', forms, 1) },
           lv('caves', WORLDGEN.levels, 'Wie löchrig der Untergrund ist.'),
           lv('islands', WORLDGEN.levels, 'Wie viele schwebende Inseln es gibt.'),
           lv('rough', WORLDGEN.roughNames, 'Wie hoch die Hügel und Türme ausschlagen.'),
+          { label: 'fort-modus', value: () => W.fort ? 'an' : 'aus', desc: 'Jedes Team startet in seiner eigenen Abteilungs-Festung. Ersetzt die Form.',
+            act: () => { W.fort = !W.fort; }, left: () => { W.fort = !W.fort; }, right: () => { W.fort = !W.fort; } },
           { label: 'größe', value: () => WORLDGEN.sizes[W.size].name, desc: 'Klein ist schnell und eng, groß lässt Platz für Taktik.', left: () => cyc('size', sizes, -1), right: () => cyc('size', sizes, 1) },
           { label: 'seed', value: () => this.edit && this.edit.key === 'seed' ? this.edit.buf + '█' : String(S.seed), desc: 'Enter: Seed eintippen. Gleicher Seed + gleiche Einstellungen = gleiche Welt.',
             act: () => this.startEdit({ key: 'seed', buf: '', max: 10, digits: true, done: v => { if (v) S.seed = parseInt(v, 10) >>> 0; } }, 'Seed (nur Ziffern):', String(S.seed)) },
@@ -2823,20 +2954,23 @@ const MENUS = {
   preview: { key: '', want: '', stable: 0, terrain: null, theme: null },
   updatePreview() {
     const S = this.setup, P = this.preview;
-    const key = JSON.stringify([S.seed, S.theme, S.world]);
+    const key = JSON.stringify([S.seed, S.theme, S.world, S.slots.length]);
     if (key !== P.want) { P.want = key; P.stable = 0; }
     if (P.want === P.key || ++P.stable < 8) return;
-    const sz = WORLDGEN.sizes[S.world.size];
+    const base = WORLDGEN.sizes[S.world.size], wo = WORLDGEN.resolve(S.seed >>> 0, { ...S.world, teams: S.slots.length }), sz = WORLDGEN.dims(wo, base.w, base.h);
     const tk = S.theme !== 'random' && THEMES[S.theme] ? S.theme : pick(Object.keys(THEMES), mulberry32(S.seed ^ 0x7E3));
     if (!P.terrain || P.terrain.w !== sz.w || P.terrain.h !== sz.h) P.terrain = new Terrain(sz.w, sz.h);
     P.theme = THEMES[tk];
-    P.terrain.generate(S.seed >>> 0, P.theme, S.world);
+    P.terrain.generate(S.seed >>> 0, P.theme, wo);
     P.key = key;
   },
   renderPreview(g) {
-    const P = this.preview, x = 790, y = 196, w = 440;
+    const P = this.preview, y = 196;
+    let x = 790, w = 440;
     if (!P.terrain) return;
-    const t = P.terrain, h = Math.round(w * t.h / t.w), th = P.theme;
+    const t = P.terrain, th = P.theme;
+    let h = Math.round(w * t.h / t.w);
+    if (h > 380) { const k = 380 / h; h = 380; x += Math.round(w * (1 - k) / 2); w = Math.round(w * k); }
     const grad = g.createLinearGradient(0, y, 0, y + h); grad.addColorStop(0, th.wallTop); grad.addColorStop(1, th.wallBottom);
     g.fillStyle = grad; g.fillRect(x, y, w, h);
     g.imageSmoothingEnabled = true; g.drawImage(t.canvas, x, y, w, h); g.imageSmoothingEnabled = false;
@@ -2854,7 +2988,12 @@ const MENUS = {
     S.slots.push({ team: k, ctrl: S.mode === 'ai' ? 'senior' : null });
   },
 
-  geom(i) { return { x: 120, y: 200 + i * 30, w: 1040, h: 26 }; },
+  geom(i) { return { x: 120, y: 200 + (i - this.scroll) * 30, w: 1040, h: 26 }; },
+  // long lists scroll: 14 rows are visible
+  scroll: 0, ROWS: 14,
+  visible(i) { return i >= this.scroll && i < this.scroll + this.ROWS; },
+  scrollBy(d) { const n = this.items().length; this.scroll = clamp(this.scroll + d, 0, Math.max(0, n - this.ROWS)); this.sel = clamp(this.sel, this.scroll, this.scroll + this.ROWS - 1); },
+  parentOf(sc) { return { world: 'setup', schemaAmmo: 'schema', schema: this.schemaFrom || 'setup' }[sc] || 'main'; },
   // text entry: inline on keyboards, native prompt (= on-screen keyboard) on touch devices
   startEdit(e, label, current) {
     if (!TOUCH.active) { this.edit = e; return; }
@@ -2885,18 +3024,22 @@ const MENUS = {
     if (I.wasPressed('ArrowUp')) { this.sel = (this.sel - 1 + items.length) % items.length; AUDIO.blip(1.1); }
     if (I.wasPressed('ArrowDown')) { this.sel = (this.sel + 1) % items.length; AUDIO.blip(1.1); }
     this.sel = clamp(this.sel, 0, items.length - 1);
+    if (this.sel < this.scroll) this.scroll = this.sel;
+    if (this.sel >= this.scroll + this.ROWS) this.scroll = this.sel - this.ROWS + 1;
+    this.scroll = clamp(this.scroll, 0, Math.max(0, items.length - this.ROWS));
     const cur = items[this.sel];
     if (I.wasPressed('ArrowLeft') && cur.left) { cur.left(); AUDIO.blip(0.9); }
     if (I.wasPressed('ArrowRight') && cur.right) { cur.right(); AUDIO.blip(1.2); }
     if ((I.wasPressed('Enter') || I.wasPressed('NumpadEnter') || I.wasPressed('Space')) && (cur.act || cur.right)) { (cur.act || cur.right)(); AUDIO.blip(1.4); }
-    if (I.wasPressed('Backspace') && this.screen !== 'main') this.open(this.screen === 'world' ? 'setup' : 'main');
+    if (I.wasPressed('Backspace') && this.screen !== 'main') this.open(this.parentOf(this.screen));
     if ((this.screen === 'setup' || this.screen === 'world') && I.wasPressed('KeyR')) this.setup.seed = (Math.random() * 1e9) | 0;
     // mouse
     const m = I.mouse;
-    if (m.inside) items.forEach((it, i) => { const r = this.geom(i); if (m.x >= r.x && m.x < r.x + r.w && m.y >= r.y - 18 && m.y < r.y + 8 && performance.now() - m.moved < 50) this.sel = i; });
+    if (m.inside) items.forEach((it, i) => { if (!this.visible(i)) return; const r = this.geom(i); if (m.x >= r.x && m.x < r.x + r.w && m.y >= r.y - 18 && m.y < r.y + 8 && performance.now() - m.moved < 50) this.sel = i; });
     for (const c of I.clicks) {
       if (c.button !== 0) continue;
       items.forEach((it, i) => {
+        if (!this.visible(i)) return;
         const r = this.geom(i);
         if (c.x >= r.x && c.x < r.x + r.w && c.y >= r.y - 21 && c.y < r.y + 9) {
           // click/tap on the left part of a ‹ value › lowers it, anywhere else raises / activates
@@ -2925,7 +3068,10 @@ const MENUS = {
 
     const items = this.items();
     if (this.screen === 'stats') this.renderStats(g);
+    if (this.scroll > 0) UI.text(g, '▲ mehr', 120, 176, { size: 12, color: '#4a5a6a', shadow: false });
+    if (this.scroll + this.ROWS < items.length) UI.text(g, '▼ mehr', 120, 200 + this.ROWS * 30 - 8, { size: 12, color: '#4a5a6a', shadow: false });
     items.forEach((it, i) => {
+      if (!this.visible(i)) return;
       const r = this.geom(i);
       const on = i === this.sel;
       if (on) { g.fillStyle = 'rgba(125,255,168,0.10)'; g.fillRect(r.x - 10, r.y - 19, r.w, 26); }
@@ -3071,11 +3217,12 @@ const GAME = {
   },
   rollWind() { this.wind = Math.round((Math.random() * 2 - 1) * this.match.windMax * 10) / 10; },
 
-  startAmmo(mode) {
-    const a = {};
+  startAmmo(match) {
+    const a = {}, mode = match.ammo, over = match.weaponAmmo || {};
     for (const w of Object.values(WEAPONS)) {
       const basic = w.key === 'gitpush' || w.key === 'meeting' || w.key === 'kuendigung';
-      a[w.key] = mode === 'infinite' ? Infinity : mode === 'crates' ? (basic ? Infinity : 0) : w.ammo;
+      const std = over[w.key] === undefined ? w.ammo : over[w.key] < 0 ? Infinity : over[w.key];
+      a[w.key] = mode === 'infinite' ? Infinity : mode === 'crates' ? (basic ? Infinity : 0) : std;
     }
     return a;
   },
@@ -3083,18 +3230,22 @@ const GAME = {
   newMatch(seed, match = this.match) {
     this.match = match;
     this.seed = seed >>> 0;
+    CONFIG.START_NERVES = match.startNerves || 100;
+    CONFIG.FALL_DMG_FACTOR = 7 * (match.fallDmg ?? 1);
     const saved = Storage.load(); saved.lastSeed = this.seed; Storage.save(saved);
     try {
       const aiStr = Object.entries(match.ai || {}).map(([k, v]) => k + ':' + v).join(',');
-      const wo = match.world || {}, wStr = wo.layout && wo.layout !== 'random' ? `&form=${wo.layout}` : '';
+      const wo = match.world || {}, wStr = (wo.layout && wo.layout !== 'random' ? `&form=${wo.layout}` : '') + (wo.fort ? '&fort' : '');
       const h = `#seed=${this.seed}&teams=${match.teams.join(',')}&size=${match.devsPerTeam}` + (aiStr ? `&ai=${aiStr}` : '') + wStr;
       history.replaceState(null, '', h);
     } catch (e) { /* file:// may refuse */ }
     const tk = match.theme && THEMES[match.theme] ? match.theme : pick(Object.keys(THEMES), mulberry32(this.seed ^ 0x7E3));
     this.themeKey = tk; this.theme = THEMES[tk];
-    const ww = match.worldW || CONFIG.WORLD_W, wh = match.worldH || CONFIG.WORLD_H;
+    const world = WORLDGEN.resolve(this.seed, { ...(match.world || {}), teams: match.teams.length });
+    const { w: ww, h: wh } = WORLDGEN.dims(world, match.worldW || CONFIG.WORLD_W, match.worldH || CONFIG.WORLD_H);
     if (!this.terrain || this.terrain.w !== ww || this.terrain.h !== wh) this.terrain = new Terrain(ww, wh);
-    this.terrain.generate(this.seed, this.theme, match.world);
+    this.terrain.generate(this.seed, this.theme, world);
+    this.riseMult = Math.max(1, wh / 1280);   // tall maps flood faster
     this.events = []; this.matchTicks = 0; this.statsRecorded = false;
     this.terrain.devnullY = this.terrain.h - CONFIG.DEVNULL_OFFSET;
     this.projectiles = []; this.particles = []; this.floaters = []; this.banners = [];
@@ -3107,12 +3258,17 @@ const GAME = {
     this.devs = []; this.teams = [];
     for (const key of match.teams) {
       const def = TEAMS[key];
-      const tm = { key, def, devs: [], next: 0, alive: true, ammo: this.startAmmo(match.ammo), weapon: 'gitpush', ai: (match.ai && match.ai[key]) || null };
+      const tm = { key, def, devs: [], next: 0, alive: true, ammo: this.startAmmo(match), weapon: 'gitpush', ai: (match.ai && match.ai[key]) || null };
       for (let i = 0; i < match.devsPerTeam; i++) tm.devs.push(new Dev(def.devs[i % def.devs.length], key));
       this.teams.push(tm);
     }
     for (let i = 0; i < match.devsPerTeam; i++) for (const tm of this.teams) {
       const d = tm.devs[i]; this.spawnDev(d, rnd); d.facing = d.x < this.terrain.w / 2 ? 1 : -1; this.devs.push(d);
+      if (i === 0 && this.terrain.forts) {   // team flag on the fortress keep
+        const F = this.terrain.forts[this.teams.indexOf(tm) % this.terrain.forts.length], col = tm.def.color;
+        this.terrain.stamp(F.flagX - 1, F.flagY - 34, 26, 34, g => { g.fillStyle = '#ccc'; g.fillRect(0, 0, 2, 34); g.fillStyle = col; g.fillRect(2, 1, 22, 13); g.fillStyle = '#fff'; g.font = 'bold 9px monospace'; g.textBaseline = 'top'; g.fillText(tm.def.name.slice(0, 2).toUpperCase(), 5, 3); });
+        this.terrain.ctx.putImageData(this.terrain.img, 0, 0);
+      }
     }
     // Legacy-Code mines and Server-Racks
     for (let i = 0; i < match.mines; i++) { const s = this.findSpot(rnd, 70); if (s) this.props.push(new Mine(s.x, s.y)); }
@@ -3158,7 +3314,8 @@ const GAME = {
   spawnDev(d, rnd = Math.random) {
     const t = this.terrain;
     for (let tries = 0; tries < 600; tries++) {
-      const x = Math.round(t.w * (0.1 + rnd() * 0.8));
+      const fi = t.forts ? this.match.teams.indexOf(d.teamKey) : -1, F = fi >= 0 ? t.forts[fi % t.forts.length] : null;
+      const x = F ? Math.round(F.x0 + rnd() * (F.x1 - F.x0)) : Math.round(t.w * (0.1 + rnd() * 0.8));   // Fort-Modus: devs start in their own fortress
       const ss = t.surfacesAt(x, 30).filter(yy => yy < t.devnullY - 30);   // any surface, also below cave ceilings
       if (!ss.length) continue;
       const y = ss[(rnd() * ss.length) | 0];
@@ -3221,7 +3378,7 @@ const GAME = {
       }
       // the flood speeds up every round past the deadline (keeps matches short)
       const over = this.round - M.deadlineRound;
-      this.terrain.devnullY = Math.max(60, this.terrain.devnullY - M.deadlineRise * (1 + (over - 1) * 0.6));
+      this.terrain.devnullY = Math.max(60, this.terrain.devnullY - M.deadlineRise * (this.riseMult || 1) * (1 + (over - 1) * 0.6));
       for (const d of this.devs) if (!d.dead && d.y - 6 > this.terrain.devnullY) this.killDev(d, 'devnull');
       this.refreshTeams();
       this.checkWin();
@@ -3826,10 +3983,11 @@ function frame(now) {
   const size = parseInt(params.get('size'), 10);
   if (size >= 1 && size <= 5) match.devsPerTeam = size;
   if (WORLDGEN.layouts[params.get('form')]) match.world = { ...WORLDGEN.defaults(), layout: params.get('form') };
+  if (params.has('fort')) match.world = { ...(match.world || WORLDGEN.defaults()), fort: true };
   match.ai = {};
   for (const part of (params.get('ai') || '').split(',')) { const [k, lv] = part.split(':'); if (TEAMS[k] && AI_LEVELS[lv || 'senior']) match.ai[k] = lv || 'senior'; }
   loadPersistent();
-  match.turnTime = SETTINGS.turnTime; match.deadlineRound = SETTINGS.deadlineRound; match.ammo = SETTINGS.ammo;
+  SCHEME.apply(match);
   if (!size) match.devsPerTeam = SETTINGS.devsPerTeam;
   // "#play" in the URL hash skips the menu (handy for testing); otherwise start in the terminal menu
   if (params.has('play')) MENUS.launch(match, seed); else APP.screen = 'menu';

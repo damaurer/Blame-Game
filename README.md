@@ -24,16 +24,22 @@ Grafik, Sound und Musik werden komplett per Code erzeugt.
 | `start --vs-ai` | **Gegen KI:** du gegen 1 bis 3 KI-Teams. |
 | `start --hotseat` | **Hotseat:** 2 bis 4 Spieler an einem Rechner. |
 | `teams --rename` | Teams umbenennen. Die Namen werden gespeichert. |
-| `config` | Lautstärke, Musik, Screenshake, Partikel, Zugzeit, Teamgröße, Runden bis zur Deadline, Munition |
+| `config` | Lautstärke, Musik, Screenshake, Partikel, Hilfe-Box, Teamgröße und der Schema-Editor |
 | `stats` | Wer hat wie oft die Schuld erfolgreich abgewälzt? |
 
-Im Match-Setup stellst du für jedes Team ein, ob ein Mensch oder die KI spielt. Dazu kommen Teamgröße (3–5), Map-Thema, Seed (eintippbar) und Munitionsmodus (Standard, ∞ für alle oder nur aus Kisten).
+Im Match-Setup stellst du für jedes Team ein, ob ein Mensch oder die KI spielt. Dazu kommen Teamgröße (3–5), der Weltgenerator und das Spielschema.
+
+### Schema-Editor
+
+`schema --edit` legt die Spielregeln fest: Zugzeit, Rückzugszeit, Start-Nerven, Deadline-Runde und -Flut, Kistenrate, Minen, Server-Racks, Klimaanlage, Fallschaden, Munitionsmodus (Standard, ∞ für alle, nur aus Kisten) und die Startmunition jeder einzelnen Waffe. Es gibt die Presets **Einsteiger**, **Standard** und **Profi**. Jede Änderung landet automatisch im Preset **Eigenes**, das gespeichert bleibt.
+
+![Schema-Editor](docs/screenshots/21-schema-editor.png)
 
 ![Match-Setup](docs/screenshots/02-match-setup.png)
 
 ## Regeln
 
-- **Nerven** statt Lebenspunkte. Jeder Dev startet mit 100.
+- **Nerven** statt Lebenspunkte. Jeder Dev startet mit 100 (im Schema einstellbar).
 - **Daily Standup:** Jeder Zug dauert 45 Sekunden (einstellbar). Nach dem Schuss bleiben 3 Sekunden Rückzug.
 - Wer im eigenen Zug Schaden nimmt, beendet ihn sofort.
 - **/dev/null** liegt unten im Level. Wer hineinfällt, ist sofort raus.
@@ -151,7 +157,7 @@ Die Maps werden prozedural aus einem Seed erzeugt. Der Seed wird angezeigt und l
 
 ### Kartenformen
 
-Unabhängig vom Thema hat jede Karte eine von sechs Formen:
+Unabhängig vom Thema hat jede Karte eine von sieben Formen:
 
 | Form | Beschreibung |
 |---|---|
@@ -161,6 +167,7 @@ Unabhängig vom Thema hat jede Karte eine von sechs Formen:
 | **Abteilungs-Silos** | Steile Türme mit flachen Dächern, dazwischen Abgründe und wackelige Brücken |
 | **Kommunikationsgraben** | Zwei Hochplateaus, dazwischen eine tiefe Schlucht, manchmal mit Felsbogen |
 | **Hierarchie-Pyramide** | Ein Berg aus Treppenstufen. Ganz oben sitzt die Geschäftsführung. |
+| **Karriereleiter** | Ein hoher, schmaler Schacht mit Stufen links und rechts. In der Deadline steigt /dev/null hier schneller. |
 
 | | |
 |---|---|
@@ -169,11 +176,17 @@ Unabhängig vom Thema hat jede Karte eine von sechs Formen:
 
 ### Weltgenerator
 
-Im Match-Setup öffnet `welt --generate` den Weltgenerator mit Live-Vorschau. Einstellbar sind Thema, Form, Höhlen (wenig, normal, viele), Inseln, Gelände (flach, normal, wild), Größe (klein, normal, groß) und der Seed. **würfeln** (oder Taste R) zieht einen neuen Seed, **alles würfeln** würfelt alle Einstellungen. Gleicher Seed und gleiche Einstellungen ergeben immer dieselbe Welt.
+Im Match-Setup öffnet `welt --generate` den Weltgenerator mit Live-Vorschau. Einstellbar sind Thema, Form, Höhlen (wenig, normal, viele), Inseln, Gelände (flach, normal, wild), Größe (klein, normal, groß), Fort-Modus und der Seed. **würfeln** (oder Taste R) zieht einen neuen Seed, **alles würfeln** würfelt alle Einstellungen. Gleicher Seed und gleiche Einstellungen ergeben immer dieselbe Welt.
 
 Gras, hängende Kabel, Code-Tropfen und Kaffeeflecken sind reine Optik. Möbel und Deko sind dagegen echtes, zerstörbares Terrain.
 
 ![Weltgenerator](docs/screenshots/15-weltgenerator.png)
+
+### Fort-Modus
+
+Im Fort-Modus startet jedes Team in seiner eigenen Abteilungs-Festung, mit Zinnen, Turm, Halle, Keller und Teamflagge. Dazwischen liegt flaches Niemandsland über /dev/null.
+
+![Fort-Modus](docs/screenshots/20-fort-modus.png)
 
 ## Postmortem-Bericht
 
@@ -197,6 +210,6 @@ Im Hauptmenü lohnt es sich außerdem, ein paar Wörter zu tippen, zum Beispiel 
 - Der Code ist in kommentierte Abschnitte gegliedert: CONFIG → UTILS → AUDIO → INPUT → TERRAIN → PHYSICS → ENTITIES → WEAPONS → AI → CAMERA → UI → MENUS → GAME STATE → MAIN LOOP.
 - Waffen, Teams, Sprüche und Map-Themen liegen als Datenobjekte vor und lassen sich leicht erweitern.
 
-URL-Optionen zum Testen: `blame-game.html#seed=123&teams=backend,qa&size=4&ai=qa:staff&play` (`play` überspringt das Menü, `&form=cave` erzwingt eine Kartenform: hills, islands, cave, towers, canyon, pyramid).
+URL-Optionen zum Testen: `blame-game.html#seed=123&teams=backend,qa&size=4&ai=qa:staff&play` (`play` überspringt das Menü, `&form=cave` erzwingt eine Kartenform: hills, islands, cave, towers, canyon, pyramid, vertical; `&fort` schaltet den Fort-Modus ein).
 
 Version und Changelog stehen als Kommentar oben in der Datei.
