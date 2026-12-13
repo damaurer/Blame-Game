@@ -23,6 +23,9 @@ Grafik, Sound und Musik werden komplett per Code erzeugt.
 | `start --quick` | **Schnelles Match:** 3 gegen 3 gegen die KI, kleine Map, 30-Sekunden-Züge. Dauert etwa 5–8 Minuten und passt in einen Build. |
 | `start --vs-ai` | **Gegen KI:** du gegen 1 bis 3 KI-Teams. |
 | `start --hotseat` | **Hotseat:** 2 bis 4 Spieler an einem Rechner. |
+| `start --training` | **Schießstand:** alle Waffen unbegrenzt, keine Zugzeit. Test-Dummies stehen immer wieder auf. Ideal zum Ausprobieren. |
+| `start --race` | **LAN-Kabel-Rennen:** mit dem LAN-Kabel durch 7 Checkpoints in einer Höhle, auf Zeit. Ein Sturz setzt dich zum letzten Checkpoint zurück (+5 s). Die Bestzeit pro Seed wird gespeichert. |
+| `start --bodycount` | **Body Count:** ein Dev mit 200 Nerven gegen immer größere Ticket-Wellen. Die KI wird pro Welle besser, jede geschaffte Welle gibt +25 Nerven. |
 | `teams --rename` | Teams umbenennen. Die Namen werden gespeichert. |
 | `config` | Lautstärke, Musik, Screenshake, Partikel, Hilfe-Box, Teamgröße und der Schema-Editor |
 | `stats` | Wer hat wie oft die Schuld erfolgreich abgewälzt? |

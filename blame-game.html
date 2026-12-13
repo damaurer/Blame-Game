@@ -3,9 +3,15 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 1.6.0
+  VERSION: 1.7.0
 
   CHANGELOG
+  1.7.0 – Neue Modi:
+    - start --training: Schießstand mit allen Waffen unbegrenzt; Test-Dummies stehen nach 2,5 s wieder auf
+    - start --race: LAN-Kabel-Rennen in der Tech-Debt-Höhle durch 7 Checkpoints auf Zeit,
+      Sturz = Rollback zum letzten Checkpoint (+5 s), Bestzeit pro Seed wird gespeichert
+    - start --bodycount: ein Dev (200 Nerven) gegen immer größere Ticket-Wellen, die KI wird pro Welle besser
+    - Ergebniskarte für die Modi; URL-Option &mode=training|race|bodycount
   1.6.0 – Neue Utilities:
     - Golden Parachute (Fallschirm, Wind treibt ab, kein Fallschaden), Notfall-Rollback (Not-Teleport)
     - Headhunter (zieht 3 Runden lang Geschosse an), Kamera aus (Team unsichtbar bis zum nächsten Schuss,
@@ -155,7 +161,7 @@
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -269,6 +275,147 @@ const TEAMS = {
   ai:         { name: 'KI-Agenten',  color: '#3fe0e0', dark: '#1d8a8a', accessory: 'robot',
                 devs: ['Agent-7b', 'Prompt-Paul', 'Token-Tina', 'Halluzi-Nator', 'LLM-Lotte'],
                 voice: 1.6, quips: ['Als KI-Modell kann ich keinen Schmerz fühlen. Aua.', 'Kontextfenster überschritten.', 'Ich entschuldige mich für die Verwirrung.'] },
+};
+
+/* ---- special modes: Schießstand (training), LAN-Kabel-Rennen (race), Body Count ---- */
+const EXTRA_TEAMS = {   // teams that only exist inside a mode (not selectable in menus)
+  dummy:   { name: 'Test-Dummies', color: '#c9a24a', dark: '#7a5f2a', accessory: 'tie', voice: 0.7,
+             devs: ['Mock-Mona', 'Stub-Stefan', 'Fake-Fiona', 'Spy-Sigi', 'Dummy-Dieter', 'Fixture-Fritzi'],
+             quips: ['Ich bin nur ein Mock.', 'Assertion failed.', 'Expected: 100. Actual: weniger.', 'Test grün. Ich nicht.'] },
+  tickets: { name: 'Ticket-Flut', color: '#ff5b5b', dark: '#a82a2a', accessory: 'pager', voice: 1.4,
+             devs: ['BUG-1337', 'JIRA-4711', 'INC-0815', 'TASK-42', 'BUG-9000', 'INC-2024', 'JIRA-007', 'BUG-404'],
+             quips: ['Reopened!', 'Duplicate? Nein. Neu!', 'Prio: Blocker!', 'Won\'t fix? Doch!'] },
+};
+const teamDef = k => TEAMS[k] || EXTRA_TEAMS[k];
+
+const MODES = {
+  training: {
+    name: 'Schießstand',
+    setup(G) {
+      const dm = G.teams.find(t => t.key === 'dummy'); dm.passive = true;
+      for (let i = dm.devs.length; i < 5; i++) { const d = new Dev(EXTRA_TEAMS.dummy.devs[i], 'dummy'); dm.devs.push(d); G.spawnDev(d, Math.random); G.devs.push(d); }
+      G.mstate = { shots: 0, dmg: 0, kills: 0, respawn: [] };
+    },
+    tick(G) {
+      const M = G.mstate, tm = G.activeTeam();
+      if (tm && !tm.passive) G.timer = 9999 * CONFIG.TICK_HZ;
+      for (const d of G.devs) if (d.teamKey === 'dummy' && d.dead && !M.respawn.includes(d)) { M.respawn.push(d); d.respawnIn = 150; M.kills++; }
+      for (const d of [...M.respawn]) if (--d.respawnIn <= 0) {
+        M.respawn.splice(M.respawn.indexOf(d), 1); d.grave = null; G.spawnDev(d, Math.random); d.dead = false; d.nerves = d.displayNerves = 100; G.refreshTeams();
+        GAME.floater(d.x, d.y - 40, 'Neuer Testlauf', '#e0c070', 12);
+      }
+    },
+    checkWin() { return false; },
+    rescue(G, d) { if (d.teamKey === 'dummy') return false; const s = G.safeSpot(d); if (!s) return false; d.x = s.x; d.y = s.y; d.vx = d.vy = 0; d.launch(0, 0, 'fall'); d.say('Nochmal von vorn.'); return true; },
+    hud(g, G) {
+      const tm = G.teams.find(t => !t.passive), me = tm && tm.devs[0];
+      UI.panel(g, 772, 10, 388, 48);
+      UI.text(g, '> Schießstand: alle Waffen unbegrenzt', 782, 28, { size: 12, color: '#e0c070', shadow: false });
+      UI.text(g, `Schüsse ${me ? me.stats.shots : 0}  ·  Schaden ${me ? Math.round(me.stats.dmg) : 0}  ·  Dummies erledigt ${G.mstate.kills}`, 782, 47, { size: 12, color: "#ccc", shadow: false });
+    },
+  },
+
+  race: {
+    name: 'LAN-Kabel-Rennen',
+    setup(G) {
+      const t = G.terrain, me = G.teams[0].devs[0], cps = [], N = 7;
+      // start on the far left
+      for (let x = Math.round(t.w * 0.07); x < t.w * 0.2; x += 6) { const ss = t.surfacesAt(x, 40).filter(y => y < t.devnullY - 40); if (ss.length) { me.x = x; me.y = ss[ss.length - 1]; break; } }
+      me.grounded = true; me.facing = 1;
+      for (let i = 0; i < N; i++) {
+        const base = t.w * (0.18 + 0.72 * i / (N - 1));
+        for (let k = 0; k < 40; k++) {
+          const x = Math.round(base + (k ? (Math.random() - 0.5) * 120 : 0)), ss = t.surfacesAt(x, 120).filter(y => y < t.devnullY - 40);
+          if (!ss.length) continue;
+          const y = pick(ss) - 60 - Math.random() * 50;
+          let ok = true; for (let a = 0; a < 8 && ok; a++) if (t.solid(x + Math.cos(a) * 18, y + Math.sin(a) * 18)) ok = false;
+          if (ok) { cps.push({ x, y }); break; }
+        }
+      }
+      G.teams[0].weapon = 'lankabel';
+      const best = (Storage.load().raceBest || {})[G.seed] || null;
+      G.mstate = { cps, next: 0, t: 0, done: false, last: { x: me.x, y: me.y }, falls: 0, best };
+      G.banner('Kabel an die Decke, ab durch die Checkpoints! Zeit läuft.', '#9fd8ff');
+    },
+    tick(G) {
+      const M = G.mstate, d = G.teams[0].devs[0];
+      G.timer = 9999 * CONFIG.TICK_HZ; G.wind = 0;
+      if (M.done || !d || d.dead) return;
+      M.t++;
+      const cp = M.cps[M.next];
+      if (cp && Math.hypot(d.x - cp.x, d.y - 9 - cp.y) < 24) {
+        M.next++; M.last = { x: cp.x, y: cp.y + 10 }; AUDIO.blip(1.6 + M.next * 0.05);
+        GAME.floater(cp.x, cp.y - 24, `Checkpoint ${M.next}/${M.cps.length}`, '#7dffa8', 13);
+        if (M.next >= M.cps.length) {
+          M.done = true;
+          const s = Storage.load(); s.raceBest = s.raceBest || {}; M.record = !M.best || M.t < M.best;
+          if (M.record) { s.raceBest[G.seed] = M.t; Storage.save(s); }
+          G.checkWin();
+        }
+      }
+    },
+    checkWin(G) { return G.mstate.done; },
+    rescue(G, d) {
+      const M = G.mstate; M.falls++; M.t += 5 * CONFIG.TICK_HZ;
+      d.x = M.last.x; d.y = M.last.y; d.vx = d.vy = 0; d.rope = null; d.jet = null; d.launch(0, 0, 'fall');
+      GAME.floater(d.x, d.y - 40, 'Rollback! +5 s', '#ff8a8a', 13); return true;
+    },
+    draw(g, G) {
+      G.mstate.cps.forEach((c, i) => {
+        const done = i < G.mstate.next, cur = i === G.mstate.next;
+        g.strokeStyle = done ? 'rgba(125,255,168,0.35)' : cur ? '#ffd23f' : 'rgba(255,255,255,0.5)'; g.lineWidth = cur ? 3 : 2;
+        g.beginPath(); g.arc(c.x, c.y, 20 + (cur ? Math.sin(G.tick / 6) * 2 : 0), 0, 7); g.stroke();
+        UI.text(g, String(i + 1), c.x, c.y + 5, { size: 14, align: 'center', bold: true, color: done ? '#7dffa8' : '#fff' });
+      });
+    },
+    hud(g, G) {
+      const M = G.mstate, fmt = t => `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}.${Math.floor(t % 60 / 6)}`;
+      UI.panel(g, 772, 10, 388, 48);
+      UI.text(g, `> LAN-Kabel-Rennen  ${fmt(M.t)}`, 782, 28, { size: 13, color: '#9fd8ff', shadow: false, bold: true });
+      UI.text(g, `Checkpoint ${M.next}/${M.cps.length}  ·  Stürze ${M.falls}  ·  Bestzeit ${M.best ? fmt(M.best) : '-'}`, 782, 47, { size: 12, color: "#ccc", shadow: false });
+    },
+    over(G) { const M = G.mstate, f = t => `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}.${Math.floor(t % 60 / 6)}`; return [`Zeit: ${f(M.t)}`, `Stürze: ${M.falls} (je +5 s)`, M.record ? 'Neue Bestzeit für diesen Seed!' : `Bestzeit: ${f(M.best)}`]; },
+  },
+
+  bodycount: {
+    name: 'Body Count',
+    setup(G) {
+      const me = G.teams[0].devs[0]; me.nerves = me.displayNerves = 200;
+      const tk = G.teams.find(t => t.key === 'tickets');
+      for (const d of tk.devs) { d.name = this.ticketName(); }
+      const extra = new Dev(this.ticketName(), 'tickets'); G.spawnDev(extra, Math.random); G.devs.push(extra); tk.devs.push(extra);   // wave 1: two tickets
+      G.mstate = { wave: 1, kills: 0 };
+      G.banner('Welle 1: Das Backlog greift an.', '#ff8a8a');
+    },
+    ticketName() { return `${pick(['BUG', 'JIRA', 'INC', 'TASK'])}-${1000 + Math.floor(Math.random() * 9000)}`; },
+    tick() {},
+    // a wave is cleared -> next one; the player dying ends the run
+    checkWin(G) {
+      const me = G.teams[0], tk = G.teams.find(t => t.key === 'tickets');
+      G.refreshTeams();
+      G.mstate.kills = tk.devs.filter(d => d.dead).length + (G.mstate.prevKills || 0);
+      if (!me.alive) return true;
+      if (!tk.alive) {
+        const M = G.mstate; M.wave++; M.prevKills = M.kills;
+        const n = Math.min(6, M.wave + 1), lvl = M.wave >= 5 ? 'staff' : M.wave >= 3 ? 'senior' : 'intern';
+        tk.ai = lvl;
+        for (const d of tk.devs) { const i = G.devs.indexOf(d); if (i >= 0) G.devs.splice(i, 1); }
+        tk.devs = []; tk.next = 0;
+        for (let i = 0; i < n; i++) { const d = new Dev(this.ticketName(), 'tickets'); d.nerves = d.displayNerves = 60 + M.wave * 10; G.spawnDev(d, Math.random); d.nerves = d.displayNerves = 60 + M.wave * 10; G.devs.push(d); tk.devs.push(d); }
+        for (const d of me.devs) if (!d.dead) { d.nerves += 25; GAME.floater(d.x, d.y - 40, 'Sprint-Review +25', '#7dffa8', 13); }
+        G.refreshTeams();
+        G.banner(`Welle ${M.wave}: ${n} neue Tickets (KI ${AI_LEVELS[lvl].name})`, '#ff8a8a');
+      }
+      return false;
+    },
+    rescue() { return false; },
+    hud(g, G) {
+      UI.panel(g, 772, 10, 388, 48);
+      UI.text(g, `> Body Count  ·  Welle ${G.mstate.wave}`, 782, 28, { size: 13, color: '#ff8a8a', shadow: false, bold: true });
+      UI.text(g, `Tickets geschlossen: ${G.mstate.kills}`, 782, 47, { size: 12, color: "#ccc", shadow: false });
+    },
+    over(G) { const M = G.mstate; return [`Überlebt bis Welle ${M.wave}`, `Tickets geschlossen: ${M.kills}`, M.wave >= 5 ? 'Das Backlog hat dich trotzdem erwischt.' : 'Das Backlog gewinnt immer.']; },
+  },
 };
 
 const QUIPS = {
@@ -1279,7 +1426,7 @@ const PHYSICS = {
    ===================================================================== */
 class Dev {
   constructor(name, teamKey) {
-    this.name = name; this.teamKey = teamKey; this.team = TEAMS[teamKey];
+    this.name = name; this.teamKey = teamKey; this.team = teamDef(teamKey);
     this.x = 0; this.y = 0; this.vx = 0; this.vy = 0;
     this.facing = 1; this.aim = -Math.PI / 6;  // radians, -90°..+90°, negative = up
     this.nerves = CONFIG.START_NERVES; this.displayNerves = this.nerves;
@@ -1333,7 +1480,7 @@ class Dev {
       }
       if (!this.grounded) { if (this.jet && c) this.jetControl(c); if (this.chute && this.vy > 0 && c) this.vx = clamp(this.vx + (c.right ? 0.06 : 0) - (c.left ? 0.06 : 0), -1.6, 1.6); this.airStep(t); }
     }
-    if (!this.dead && this.y - 6 > t.devnullY) GAME.killDev(this, 'devnull');
+    if (!this.dead && this.y - 6 > t.devnullY && !(GAME.mode && GAME.mode.rescue(GAME, this))) GAME.killDev(this, 'devnull');
   }
 
   // tombstone ("CLOSED" ticket) falls where the dev died
@@ -2831,8 +2978,9 @@ const UI = {
     // top-left: build info + round
     this.panel(g, 10, 10, 480, 44);
     this.text(g, `> v${VERSION} seed:${GAME.seed} map:${GAME.theme.name}`, 20, 28, { size: 13, color: '#7dffa8', shadow: false });
-    const dl = GAME.deadline ? 'DEADLINE! /dev/null steigt' : `Deadline in ${M.deadlineRound - GAME.round + 1} Runde(n)`;
+    const dl = GAME.deadline ? 'DEADLINE! /dev/null steigt' : M.deadlineRound >= 999 ? 'keine Deadline' : `Deadline in ${M.deadlineRound - GAME.round + 1} Runde(n)`;
     this.text(g, `Runde ${GAME.round}  ·  ${WORLDGEN.label(GAME.terrain.world)}  ·  ${dl}`, 20, 46, { size: 12, color: GAME.deadline ? '#ff6b6b' : '#aaa', shadow: false });
+    if (GAME.mode && GAME.mode.hud && GAME.mstate) GAME.mode.hud(g, GAME);
     // top-center: Klimaanlage (wind, active in M3)
     this.panel(g, W / 2 - 120, 10, 240, 26);
     const w = GAME.wind;
@@ -2854,7 +3002,7 @@ const UI = {
       this.panel(g, 10, H - 58, 84, 48);
       this.text(g, retreat ? 'RÜCKZUG' : 'STANDUP', 52, H - 42, { size: 10, align: 'center', color: '#aaa', shadow: false });
       const frozen = GAME.state === 'flight' || GAME.state === 'settle';
-      this.text(g, frozen ? '--' : String(secs), 52, H - 17, { size: 24, align: 'center', bold: true, shadow: false,
+      this.text(g, frozen ? '--' : secs > 999 ? '∞' : String(secs), 52, H - 17, { size: 24, align: 'center', bold: true, shadow: false,
         color: urgent ? ((GAME.tick >> 3) & 1 ? '#ff4040' : '#fff') : retreat ? '#ffd23f' : '#fff' });
       this.panel(g, 100, H - 58, 364, 48);
       g.drawImage(weaponIcon(GAME.weapon().key), 432, H - 50);
@@ -2979,6 +3127,15 @@ const UI = {
   drawPostmortem(g) {
     const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H, r = GAME.result;
     if (!r) return;
+    if (r.mode) {   // result card of a special mode
+      g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(0, 0, W, H);
+      const pw = 560, ph = 260, px = W / 2 - pw / 2, py = H / 2 - ph / 2;
+      g.fillStyle = '#f4f1e8'; g.fillRect(px, py, pw, ph); g.fillStyle = '#4f8cff'; g.fillRect(px, py, pw, 6);
+      this.text(g, r.title, px + 30, py + 44, { size: 22, bold: true, color: '#2a2a33', shadow: false });
+      r.lines.forEach((l, i) => this.text(g, l, px + 30, py + 90 + i * 30, { size: 16, color: '#2a2a33', shadow: false }));
+      this.text(g, TOUCH.active ? 'REMATCH: nochmal    NEUE MAP    MENÜ' : '[Enter] nochmal    [R] neue Map    [M] Hauptmenü', px + 30, py + ph - 24, { size: 13, color: '#1a7a30', bold: true, shadow: false });
+      return;
+    }
     const pw = 760, ph = 560, px = W / 2 - pw / 2, py = H / 2 - ph / 2;
     g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(0, 0, W, H);
     g.fillStyle = '#f4f1e8'; g.fillRect(px, py, pw, ph);
@@ -3134,6 +3291,17 @@ const MENUS = {
     }, (Math.random() * 1e9) | 0);
   },
 
+  // special modes (see MODES)
+  startMode(kind, seed = (Math.random() * 1e9) | 0) {
+    const base = { ...SCHEME.apply({ ...CONFIG.MATCH }), mode: kind, devsPerTeam: 1, turnTime: 9999, deadlineRound: 9999, ai: {}, theme: 'random',
+      world: { ...WORLDGEN.defaults(), size: 'small' }, worldW: 1700, worldH: 1000, startNerves: 100 };
+    if (kind === 'training') Object.assign(base, { teams: ['backend', 'dummy'], ammo: 'infinite', crateChance: 0, mines: 2, barrels: 4, world: { ...base.world, layout: 'hills' } });
+    if (kind === 'race') Object.assign(base, { teams: ['backend'], ammo: 'standard', crateChance: 0, mines: 0, barrels: 0, windMax: 0, fallDmg: 0,
+      weaponAmmo: Object.fromEntries(Object.keys(WEAPONS).map(k => [k, k === 'lankabel' || k === 'kuendigung' ? -1 : 0])), world: { ...base.world, layout: 'cave', caves: 0 } });
+    if (kind === 'bodycount') Object.assign(base, { teams: ['backend', 'tickets'], devsPerTeam: 1, turnTime: 45, crateChance: 0.7, mines: 3, ai: { tickets: 'intern' }, startNerves: 100,
+      world: { ...base.world, layout: 'random' } });
+    this.launch(base, seed);
+  },
   startSetup() {
     const S = this.setup, ai = {};
     for (const sl of S.slots) if (sl.ctrl) ai[sl.team] = sl.ctrl;
@@ -3157,8 +3325,11 @@ const MENUS = {
         { label: 'start --quick', desc: 'Schnelles Match: 3 gegen 3 gegen die KI, kleine Map. Passt in einen Build.', act: () => this.startQuick() },
         { label: 'start --vs-ai', desc: 'Du gegen 1 bis 3 KI-Teams.', act: () => { this.newSetup('ai'); this.open('setup'); } },
         { label: 'start --hotseat', desc: '2 bis 4 Spieler an einem Rechner. Tastatur weiterreichen.', act: () => { this.newSetup('hotseat'); this.open('setup'); } },
+        { label: 'start --training', desc: 'Schießstand: alle Waffen unbegrenzt, Test-Dummies stehen immer wieder auf.', act: () => this.startMode('training') },
+        { label: 'start --race', desc: 'LAN-Kabel-Rennen: mit dem Kabel durch 7 Checkpoints, Bestzeit pro Seed.', act: () => this.startMode('race') },
+        { label: 'start --bodycount', desc: 'Body Count: ein Dev gegen immer größere Ticket-Wellen.', act: () => this.startMode('bodycount') },
         { label: 'teams --rename', desc: 'Teams umbenennen. Wird gespeichert.', act: () => this.open('teams') },
-        { label: 'config', desc: 'Lautstärke, Screenshake, Zugzeit, Teamgröße, Deadline.', act: () => this.open('config') },
+        { label: 'config', desc: 'Lautstärke, Screenshake, Teamgröße und Spielschema.', act: () => this.open('config') },
         { label: 'stats', desc: 'Wer hat wie oft die Schuld abgewälzt?', act: () => this.open('stats') },
         { label: 'exit', desc: 'Feierabend.', act: () => { this.msg = 'logout: Session beendet. Du kannst den Tab jetzt schließen. (Oder einfach weiterspielen.)'; AUDIO.blip(0.5); } },
       ];
@@ -3571,7 +3742,7 @@ const GAME = {
     const rnd = mulberry32(this.seed ^ 0xBEEF);
     this.devs = []; this.teams = [];
     for (const key of match.teams) {
-      const def = TEAMS[key];
+      const def = teamDef(key);
       const tm = { key, def, devs: [], next: 0, alive: true, ammo: this.startAmmo(match), weapon: 'gitpush', ai: (match.ai && match.ai[key]) || null };
       for (let i = 0; i < match.devsPerTeam; i++) tm.devs.push(new Dev(def.devs[i % def.devs.length], key));
       this.teams.push(tm);
@@ -3589,6 +3760,8 @@ const GAME = {
     for (let i = 0; i < match.barrels; i++) { const s = this.findSpot(rnd, 60); if (s) this.props.push(new Barrel(s.x, s.y)); }
     for (const p of this.props) p.grounded = true;
 
+    this.mode = MODES[match.mode] || null; this.mstate = null;
+    if (this.mode) this.mode.setup(this);
     this.turnTeam = Math.floor(rnd() * this.teams.length) - 1;
     this.nextTurn(true);
     CAMERA.snapTo(this.active.x, this.active.y);
@@ -3650,10 +3823,10 @@ const GAME = {
     let idx = this.turnTeam;
     if (!first && ++this.roundTurns >= this.roundSize) this.newRound();
     if (this.state === 'over') return;
-    if (first || this.roundTurns === 0) this.roundSize = this.teams.filter(t => t.alive).length;
+    if (first || this.roundTurns === 0) this.roundSize = this.teams.filter(t => t.alive && !t.passive).length;
     for (let k = 0; k < n; k++) {
       idx = (idx + 1) % n;
-      if (this.teams[idx].alive) break;
+      if (this.teams[idx].alive && !this.teams[idx].passive) break;   // passive teams (Test-Dummies) never get a turn
     }
     this.turnTeam = idx;
     const tm = this.teams[idx];
@@ -3776,6 +3949,15 @@ const GAME = {
 
   checkWin() {
     if (this.state === 'over') return true;
+    if (this.mode) {
+      if (!this.mode.checkWin(this)) return false;
+      const me = this.teams[0];
+      this.result = { mode: true, title: this.mode.name, lines: this.mode.over ? this.mode.over(this) : [] };
+      this.state = 'over'; this.active = me.devs.find(d => !d.dead) || null;
+      this.charging = false; AUDIO.chargeStop(); this.menuOpen = false;
+      AUDIO.victory();
+      return true;
+    }
     this.refreshTeams();
     const alive = this.teams.filter(t => t.alive);
     if (alive.length > 1) return false;
@@ -3792,7 +3974,7 @@ const GAME = {
     for (const e of this.events) if (e.cause === 'devnull') devnullTeams[e.team] = (devnullTeams[e.team] || 0) + 1;
     const dn = Object.entries(devnullTeams).sort((a, b) => b[1] - a[1])[0];
     this.result = { winner, losers: this.teams.filter(t => t !== winner), mvp, selfie, quote: pick(QUIPS.win),
-      best: best && best.d, shots, devnull: dn ? { team: TEAMS[dn[0]].name, n: dn[1] } : null, actions: [...QUIPS.actions].sort(() => Math.random() - 0.5).slice(0, 3) };
+      best: best && best.d, shots, devnull: dn ? { team: teamDef(dn[0]).name, n: dn[1] } : null, actions: [...QUIPS.actions].sort(() => Math.random() - 0.5).slice(0, 3) };
     if (!this.statsRecorded) { this.statsRecorded = true; recordMatchStats(this.result); }
     this.state = 'over'; this.active = winner ? winner.devs.find(d => !d.dead) : null;
     this.charging = false; AUDIO.chargeStop(); this.menuOpen = false;
@@ -4029,6 +4211,7 @@ const GAME = {
     for (const tm2 of this.timers) if (--tm2.ticks <= 0) tm2.fn();
     this.timers = this.timers.filter(x => x.ticks > 0);
 
+    if (this.mode && this.state !== 'over') this.mode.tick(this);
     // ---- turn state machine ----
     switch (this.state) {
       case 'turn':
@@ -4258,6 +4441,7 @@ function render() {
   g.save(); g.translate(-cx, -cy);
   const active = GAME.activeDev();
   for (const p of GAME.props) p.draw(g);
+  if (GAME.mode && GAME.mode.draw) GAME.mode.draw(g, GAME);
   for (const d of GAME.devs) { const hid = GAME.hidden(d); if (hid) g.globalAlpha = 0.12; d.draw(g, d === active); g.globalAlpha = 1; }
   for (const p of GAME.projectiles) p.draw(g);
   for (const e of GAME.effects) e.draw(g);
@@ -4339,7 +4523,8 @@ function frame(now) {
   SCHEME.apply(match);
   if (!size) match.devsPerTeam = SETTINGS.devsPerTeam;
   // "#play" in the URL hash skips the menu (handy for testing); otherwise start in the terminal menu
-  if (params.has('play')) MENUS.launch(match, seed); else APP.screen = 'menu';
+  if (MODES[params.get('mode')]) MENUS.startMode(params.get('mode'), seed);
+  else if (params.has('play')) MENUS.launch(match, seed); else APP.screen = 'menu';
   canvas.focus();
   window.BlameGame = { WORLDGEN, MUSIC, ICONS, TOUCH, APP, MENUS, BOSS, SETTINGS, GAME, CONFIG, WEAPONS, TEAMS, THEMES, QUIPS, CAMERA, INPUT, AI, AI_LEVELS, Projectile, Mine, Barrel, Crate };  // debug handle
   requestAnimationFrame(frame);
