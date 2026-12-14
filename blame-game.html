@@ -3,9 +3,13 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 1.9.0
+  VERSION: 1.9.1
 
   CHANGELOG
+  1.9.1 – Fix: Lebensbalken wirkten in der Deadline komplett leer
+    - Deadline setzt alle Nerven auf 1 (= 1 % des Balkens, wurde auf 0 Pixel gerundet)
+    - Lebende Devs und Teams zeigen jetzt immer einen Rest-Balken, in der Deadline blinkt er rot;
+      unter 10 Nerven steht die Zahl neben dem Balken
   1.9.0 – KI lernt neue Waffen, neutrale Waffentypen:
     - Waffenmenü zeigt neutrale Typ-Begriffe (Rakete, Streubombe, Laufbombe, Fallgewicht, Greifseil …)
       statt Namen aus anderen Spielen
@@ -174,7 +178,7 @@
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '1.9.0';
+const VERSION = '1.9.1';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -3075,8 +3079,10 @@ const UI = {
     const bw = 34;
     g.fillStyle = '#000'; g.fillRect(x - bw / 2 - 1, top - 13, bw + 2, 5);
     g.fillStyle = '#3a1010'; g.fillRect(x - bw / 2, top - 12, bw, 3);
-    g.fillStyle = d.nerves > 30 ? d.team.color : '#ff4040';
-    g.fillRect(x - bw / 2, top - 12, Math.round(bw * clamp(d.displayNerves / CONFIG.START_NERVES, 0, 1)), 3);
+    g.fillStyle = d.nerves > 30 ? d.team.color : GAME.deadline && (GAME.tick >> 4) & 1 ? '#ffb0b0' : '#ff4040';
+    // never let a living dev's bar look empty (Deadline sets everyone to 1 Nerv = 1 % of the bar)
+    g.fillRect(x - bw / 2, top - 12, Math.max(d.nerves > 0 ? 3 : 0, Math.round(bw * clamp(d.displayNerves / CONFIG.START_NERVES, 0, 1))), 3);
+    if (d.nerves < 10) this.text(g, String(Math.max(0, Math.ceil(d.nerves))), x + bw / 2 + 4, top - 7, { size: 9, color: '#ff8080', bold: true, shadow: false });
     if (isActive && GAME.state !== 'over') {
       g.fillStyle = '#fff'; const by = top - 34 + Math.sin(GAME.tick / 8) * 2;
       g.fillRect(x - 3, by, 7, 2); g.fillRect(x - 2, by + 2, 5, 1); g.fillRect(x - 1, by + 3, 3, 1);
@@ -3160,7 +3166,7 @@ const UI = {
       const isTurn = GAME.turnTeam === i && GAME.state !== 'over';
       this.text(g, (isTurn ? '>' : ' ') + tm.def.name + (tm.ai ? '*' : ''), tx + 6, yy + 11, { size: 11, color: tm.alive ? tm.def.color : '#666', shadow: false });
       g.fillStyle = '#222'; g.fillRect(tx + 110, yy + 2, bw, 10);
-      g.fillStyle = tm.def.color; g.fillRect(tx + 110, yy + 2, Math.round(bw * clamp(tot / max, 0, 1)), 10);
+      g.fillStyle = tm.def.color; g.fillRect(tx + 110, yy + 2, Math.max(tm.alive ? 3 : 0, Math.round(bw * clamp(tot / max, 0, 1))), 10);
     });
     // help
     if (this.showHelp && !TOUCH.active) {
