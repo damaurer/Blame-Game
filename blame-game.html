@@ -3,9 +3,21 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 1.9.1
+  VERSION: 1.9.2
 
   CHANGELOG
+  1.9.2 – Bugfix-Runde (automatisiert durchgetestet: KI-Partien, alle Waffen, Modi, Missionen, Menüs):
+    - Schießstand: nach dem ersten Schuss blieb der Rückzug für immer stehen, kein zweiter Schuss möglich
+    - Schießstand: Absturz, wenn der eigene Dev starb (Selbsttreffer, Refactoring, Kündigung); er steht jetzt wieder auf
+    - LAN-Kabel-Rennen: Absturz bei Kündigung; das Rennen endet jetzt mit „Aufgegeben“
+    - Match hing nach einem Schuss fest, wenn gelandete Jira-Tickets (oder ein eingeklemmter Dev) nie zur Ruhe kamen;
+      Kisten landen jetzt sauber, eingeklemmte Devs bleiben stehen, dazu eine 45-s-Notbremse für die Flugphase
+    - Hotfix mit nur 1 Schuss Munition (z. B. aus einer Kiste): Zug lief nicht weiter, bis die Zugzeit um war
+    - KI verschenkte Züge (wartete bis zum Zeitlimit), wenn ihr Dev beim Abdrücken noch rutschte oder in der Luft war
+    - Kamera aus: KI und Cronjob zielten trotzdem auf unsichtbare Devs; „Bin im Meeting“ hob die Unsichtbarkeit auf
+    - Refactoring zählte in der Statistik als Selbstabschuss
+    - Ergebnisbildschirm konnte durch eine Sprungtaste im letzten Moment sofort weggedrückt werden
+    - Workaround zeigte negative Winkel an
   1.9.1 – Fix: Lebensbalken wirkten in der Deadline komplett leer
     - Deadline setzt alle Nerven auf 1 (= 1 % des Balkens, wurde auf 0 Pixel gerundet)
     - Lebende Devs und Teams zeigen jetzt immer einen Rest-Balken, in der Deadline blinkt er rot;
@@ -178,7 +190,7 @@
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '1.9.1';
+const VERSION = '1.9.2';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -315,8 +327,13 @@ const MODES = {
     },
     tick(G) {
       const M = G.mstate, tm = G.activeTeam();
-      if (tm && !tm.passive) G.timer = 9999 * CONFIG.TICK_HZ;
+      if (tm && !tm.passive && G.state === 'turn') G.timer = 9999 * CONFIG.TICK_HZ;   // only the turn is endless, not the retreat after a shot
       for (const d of G.devs) if (d.teamKey === 'dummy' && d.dead && !M.respawn.includes(d)) { M.respawn.push(d); d.respawnIn = 150; M.kills++; }
+      // the player's own dev also comes back (self-hit, Refactoring, Kündigung), otherwise nobody is left to take a turn
+      for (const d of G.devs) if (d.teamKey !== 'dummy' && d.dead) {
+        d.grave = null; d.poison = false; d.pip = 0; d.chute = false; G.spawnDev(d, Math.random); d.dead = false; d.nerves = d.displayNerves = CONFIG.START_NERVES; G.refreshTeams();
+        d.say('Nochmal von vorn.'); GAME.floater(d.x, d.y - 40, 'Respawn', '#7dffa8', 12);
+      }
       for (const d of [...M.respawn]) if (--d.respawnIn <= 0) {
         M.respawn.splice(M.respawn.indexOf(d), 1); d.grave = null; G.spawnDev(d, Math.random); d.dead = false; d.nerves = d.displayNerves = 100; G.refreshTeams();
         GAME.floater(d.x, d.y - 40, 'Neuer Testlauf', '#e0c070', 12);
@@ -356,7 +373,7 @@ const MODES = {
     },
     tick(G) {
       const M = G.mstate, d = G.teams[0].devs[0];
-      G.timer = 9999 * CONFIG.TICK_HZ; G.wind = 0;
+      if (G.state === 'turn') G.timer = 9999 * CONFIG.TICK_HZ; G.wind = 0;
       if (M.done || !d || d.dead) return;
       M.t++;
       const cp = M.cps[M.next];
@@ -371,7 +388,7 @@ const MODES = {
         }
       }
     },
-    checkWin(G) { return G.mstate.done; },
+    checkWin(G) { return G.mstate.done || !G.teams[0].alive; },   // Kündigung = giving up
     rescue(G, d) {
       const M = G.mstate; M.falls++; M.t += 5 * CONFIG.TICK_HZ;
       d.x = M.last.x; d.y = M.last.y; d.vx = d.vy = 0; d.rope = null; d.jet = null; d.launch(0, 0, 'fall');
@@ -391,7 +408,7 @@ const MODES = {
       UI.text(g, `> LAN-Kabel-Rennen  ${fmt(M.t)}`, 782, 28, { size: 13, color: '#9fd8ff', shadow: false, bold: true });
       UI.text(g, `Checkpoint ${M.next}/${M.cps.length}  ·  Stürze ${M.falls}  ·  Bestzeit ${M.best ? fmt(M.best) : '-'}`, 782, 47, { size: 12, color: "#ccc", shadow: false });
     },
-    over(G) { const M = G.mstate, f = t => `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}.${Math.floor(t % 60 / 6)}`; return [`Zeit: ${f(M.t)}`, `Stürze: ${M.falls} (je +5 s)`, M.record ? 'Neue Bestzeit für diesen Seed!' : `Bestzeit: ${f(M.best)}`]; },
+    over(G) { const M = G.mstate; if (!M.done) return ['Aufgegeben.', `Checkpoints: ${M.next}/${M.cps.length}`, 'Keine Zeit gewertet.']; const f = t => `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}.${Math.floor(t % 60 / 6)}`; return [`Zeit: ${f(M.t)}`, `Stürze: ${M.falls} (je +5 s)`, M.record ? 'Neue Bestzeit für diesen Seed!' : `Bestzeit: ${f(M.best)}`]; },
   },
 
   bodycount: {
@@ -1558,7 +1575,7 @@ class Dev {
     else {
       if (this.grounded) {
         if (PHYSICS.bodyHits(t, this.x, this.y)) this.unstick(t);
-        if (!PHYSICS.onGround(t, this.x, this.y)) this.launch(0, 0, this.jet ? 'jet' : 'fall');
+        if (!PHYSICS.onGround(t, this.x, this.y) && !PHYSICS.bodyHits(t, this.x, this.y + 1)) this.launch(0, 0, this.jet ? 'jet' : 'fall');   // wedged devs (nothing below the feet, but stuck) stay put
         else if (c) this.groundControl(t, c);
       }
       if (!this.grounded) { if (this.jet && c) this.jetControl(c); if (this.chute && this.vy > 0 && c) this.vx = clamp(this.vx + (c.right ? 0.06 : 0) - (c.left ? 0.06 : 0), -1.6, 1.6); this.airStep(t); }
@@ -1729,8 +1746,8 @@ class Dev {
       if (T.ticks <= 0 || out) {
         this.tool = null;
         if (this.y > t.devnullY) { GAME.killDev(this, 'devnull'); return; }
+        GAME.killDev(this, 'refactor');   // first, so the blast does not count as damage to oneself
         GAME.explode(this.x, this.y - 9, 55, 55, 8, this);
-        GAME.killDev(this, 'refactor');
       }
       return;
     }
@@ -1999,7 +2016,7 @@ class Prop {
       const ny = this.y + this.vy / n;
       if (this.vy > 0 && this.solidRow(t, Math.round(ny))) {
         if (this.vy > 2.5 && !this.parachute) { this.vy = -this.vy * 0.3; this.vx *= 0.7; }
-        else { this.vy = 0; this.grounded = true; this.parachute = false; this.y = Math.round(this.y); }
+        else { this.vy = 0; this.grounded = true; this.parachute = false; this.y = Math.round(ny); }   // rest on the solid row (rounding the old y left the prop hovering and falling forever)
         break;
       }
       if (this.vy < 0 && t.solid(this.x, ny - this.h)) { this.vy = 0; break; }
@@ -2203,7 +2220,7 @@ class Cronjob extends Prop {
   run() {
     if (this.dead || !this.grounded) return false;
     const sx = this.x, sy = this.y - 14;
-    const targets = GAME.devs.filter(d => !d.dead && d.teamKey !== this.teamKey).sort((a, b) => Math.hypot(a.x - sx, a.y - sy) - Math.hypot(b.x - sx, b.y - sy));
+    const targets = GAME.devs.filter(d => !d.dead && d.teamKey !== this.teamKey && !(GAME.teamOf(d) || {}).invisible).sort((a, b) => Math.hypot(a.x - sx, a.y - sy) - Math.hypot(b.x - sx, b.y - sy));
     for (const d of targets) {
       const dx = d.x - sx, dy = d.y - 9 - sy, L = Math.hypot(dx, dy);
       if (L > 520) break;
@@ -2773,7 +2790,7 @@ const AI = {
     this.brain = null;
     if (!tm.ai) return;
     const L = AI_LEVELS[tm.ai] || AI_LEVELS.senior;
-    this.brain = { tm, dev, L, phase: 'think', wait: L.think, search: null, plan: null, tries: 0, walkTicks: 0, walkDir: 0, aimTicks: 0 };
+    this.brain = { tm, dev, L, phase: 'think', wait: L.think, search: null, plan: null, tries: 0, walkTicks: 0, walkDir: 0, aimTicks: 0, blocked: 0, idle: 0 };
     dev.say(pick(tm.key === 'ai' ? QUIPS.aiThinkBot : QUIPS.aiThink), 90);
   },
 
@@ -2812,7 +2829,7 @@ const AI = {
   score(G, dev, x, y, r, dmg) {
     let s = 0;
     for (const d of G.devs) {
-      if (d.dead) continue;
+      if (d.dead || G.hidden(d)) continue;   // "Kamera aus": the AI must not aim at devs it cannot see
       const c = d.center(), dist = Math.hypot(c.x - x, c.y - y), reach = r + 10;
       if (dist > reach) continue;
       const k = 1 - dist / reach, hp = dmg * (0.35 + 0.65 * k);
@@ -2828,7 +2845,7 @@ const AI = {
   poisonScore(G, dev, x, y, r) {
     let s = 0;
     for (const d of G.devs) {
-      if (d.dead || d.poison || Math.hypot(d.x - x, d.y - 9 - y) > r) continue;
+      if (d.dead || d.poison || G.hidden(d) || Math.hypot(d.x - x, d.y - 9 - y) > r) continue;
       const v = Math.min(18, Math.max(0, d.nerves - 1));
       if (d.teamKey === dev.teamKey) s -= v * 1.5 + (d === dev ? 10 : 0); else s += v;
     }
@@ -2925,7 +2942,7 @@ const AI = {
       if (!has(key)) continue;
       for (const e of enemies) {
         let sc = 0;
-        for (const o of G.devs) if (!o.dead && Math.abs(o.x - e.x) < 70) sc += o.teamKey === dev.teamKey ? -45 : 35;
+        for (const o of G.devs) if (!o.dead && !G.hidden(o) && Math.abs(o.x - e.x) < 70) sc += o.teamKey === dev.teamKey ? -45 : 35;
         if (key === 'monolith') sc *= 1.2;
         consider({ key, facing: e.x < dev.x ? -1 : 1, aim: 0, power: 1, fuse: 3, score: sc * 0.9, target: { x: e.x + (key === 'airstrike' ? 0 : 0), y: e.y - 40 }, impact: { x: e.x, y: e.y } });
       }
@@ -2948,7 +2965,7 @@ const AI = {
         const p = b.plan;
         if ((!p || p.score < 12) && L.move && b.tries < 2 && d.grounded) {
           // reposition towards the nearest enemy, then think again
-          const e = G.devs.filter(o => !o.dead && o.teamKey !== d.teamKey).sort((a1, a2) => Math.abs(a1.x - d.x) - Math.abs(a2.x - d.x))[0];
+          const e = G.devs.filter(o => !o.dead && o.teamKey !== d.teamKey && !G.hidden(o)).sort((a1, a2) => Math.abs(a1.x - d.x) - Math.abs(a2.x - d.x))[0];
           b.walkDir = e ? Math.sign(e.x - d.x) || 1 : d.facing; b.walkTicks = 100; b.tries++; b.phase = 'walk'; b.plan = null;
           break;
         }
@@ -2996,6 +3013,8 @@ const AI = {
       }
       case 'fire': {
         const p = b.plan, w = WEAPONS[p.key];
+        // not ready yet (still sliding or in the air): wait instead of wasting the key press
+        if (!b.firing && !G.canFire(w)) { if (++b.blocked > 240) b.phase = G.shotsFired ? 'done' : 'skip'; break; }
         if (w.mode === 'charge') {
           if (!b.firing) { ctl.firePressed = true; ctl.fireDown = true; b.firing = true; }
           else if (G.power < p.power - 0.005) ctl.fireDown = true;
@@ -3008,7 +3027,11 @@ const AI = {
         break;
       }
       case 'skip':
-        tm.weapon = 'meeting'; ctl.firePressed = true; b.phase = 'done';
+        tm.weapon = 'meeting';
+        if (G.canFire(WEAPONS.meeting)) { ctl.firePressed = true; b.phase = 'done'; }
+        break;
+      case 'done':   // the shot never happened (e.g. the weapon refused): pass instead of idling until the timer runs out
+        if (G.shotsFired === 0 && !G.charging && ++b.idle > 90) b.phase = 'skip';
         break;
     }
     return ctl;
@@ -3152,7 +3175,7 @@ const UI = {
       this.text(g, `${d.name} [${d.team.name}${aiL}]`, 110, H - 38, { size: 14, color: d.team.color, bold: true, shadow: false });
       const w = GAME.weapon(), am = GAME.ammoOf(GAME.activeTeam(), w);
       let extra = w.fuse ? `  Zünder ${GAME.fuse}s` : w.shots > 1 ? `  Schuss ${Math.min(GAME.shotsFired + 1, w.shots)}/${w.shots}` : '';
-      if (w.rotate) extra = `  ${Math.round(GAME.girderAngle * 180 / Math.PI) % 360}°`;
+      if (w.rotate) extra = `  ${((Math.round(GAME.girderAngle * 180 / Math.PI) % 180) + 180) % 180}°`;
       this.text(g, `Nerven ${Math.max(0, Math.round(d.nerves))} · ${w.name} [${am === Infinity ? '∞' : am}]${extra}`, 110, H - 19, { size: 12, color: '#ddd', shadow: false });
     }
     // bottom-center: team nerve bars
@@ -3926,7 +3949,7 @@ const GAME = {
     this.projectiles = []; this.particles = []; this.floaters = []; this.banners = [];
     this.props = []; this.effects = []; this.fires = []; this.timers = [];
     this.charging = false; this.power = 0; AUDIO.chargeStop(); this.menuOpen = false;
-    this.state = 'turn'; this.active = null;
+    this.state = 'turn'; this.active = null; this.flightTicks = 0; this.overTicks = 0;
     this.betweenDone = false; this.round = 1; this.roundTurns = 0; this.roundSize = 0; this.deadline = false; this.result = null; this.paused = false;
 
     const rnd = mulberry32(this.seed ^ 0xBEEF);
@@ -4075,11 +4098,11 @@ const GAME = {
     if (tm.ammo[w.key] !== Infinity) tm.ammo[w.key]--;
     d.stats.shots++;
     if (w.utility) return;
-    if (tm.invisible) { tm.invisible = false; GAME.banner(`Team ${tm.def.name} ist wieder auf Sendung.`, '#9aa6b2'); }
+    if (tm.invisible && !w.endsTurn) { tm.invisible = false; GAME.banner(`Team ${tm.def.name} ist wieder auf Sendung.`, '#9aa6b2'); }   // passing the turn (Meeting) keeps the camera off
     this.shotsFired++; tm.lockedWeapon = w.key;
     CAMERA.follow();
     if (w.endsTurn) { this.endTurn(); return; }
-    if (this.shotsFired < (w.shots || 1)) return;
+    if (this.shotsFired < (w.shots || 1) && this.ammoOf(tm, w) > 0) return;   // no ammo left for the second shot: the turn goes on
     this.fired = true;
     if (w.retreatNow) { this.state = 'retreat'; this.timer = (this.match.retreatTime + 1) * CONFIG.TICK_HZ; }
     else this.state = 'flight';
@@ -4352,9 +4375,11 @@ const GAME = {
     if (INPUT.wasPressed('KeyP') && this.state !== 'over') { this.paused = !this.paused; if (this.paused) { this.charging = false; AUDIO.chargeStop(); } }
     if (INPUT.wasPressed('KeyH')) { UI.showHelp = !UI.showHelp; SETTINGS.showHelp = UI.showHelp; saveSettings(); }
     if (this.paused) { if (INPUT.wasPressed('KeyQ')) { this.paused = false; MENUS.toMain(); } return; }
-    this.tick++; if (this.state !== 'over') this.matchTicks++;
-    if (INPUT.wasPressed('KeyR') && (this.state === 'over' || INPUT.isDown('ShiftLeft') || INPUT.isDown('ShiftRight'))) { this.newMatch((Math.random() * 1e9) | 0); return; }
-    if (this.state === 'over' && (INPUT.wasPressed('Enter') || INPUT.wasPressed('NumpadEnter'))) { this.newMatch(this.seed); return; }
+    this.tick++; if (this.state !== 'over') { this.matchTicks++; this.overTicks = 0; } else this.overTicks++;
+    if (this.state !== 'flight') this.flightTicks = 0;
+    const overReady = this.overTicks > 45;   // a jump key pressed at the very end must not skip the result screen
+    if (INPUT.wasPressed('KeyR') && ((this.state === 'over' && overReady) || INPUT.isDown('ShiftLeft') || INPUT.isDown('ShiftRight'))) { this.newMatch((Math.random() * 1e9) | 0); return; }
+    if (this.state === 'over' && overReady && (INPUT.wasPressed('Enter') || INPUT.wasPressed('NumpadEnter'))) { this.newMatch(this.seed); return; }
     if (this.state === 'over' && (INPUT.wasPressed('KeyM') || INPUT.wasPressed('KeyQ'))) { MENUS.toMain(); return; }
     if (INPUT.wasPressed('KeyC')) CAMERA.follow();
 
@@ -4435,7 +4460,8 @@ const GAME = {
         }
         break;
       case 'flight':
-        if (!this.busy()) {
+        if (!this.busy() || ++this.flightTicks > 2700) {   // 45 s safety valve: nothing may block the match forever
+          this.flightTicks = 0;
           if (this.turnHurt || !d || d.dead) this.endTurn();
           else { this.state = 'retreat'; this.timer = this.match.retreatTime * CONFIG.TICK_HZ; }
         }
