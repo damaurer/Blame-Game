@@ -160,11 +160,13 @@ Treffer quittieren die Devs mit „Works on my machine!“, „Ist ein Feature!�
 
 ### KI-Gegner
 
-Die KI simuliert ihre Schüsse ballistisch: Sie probiert viele Winkel, Kräfte und Zünder durch und bewertet jeden Einschlag nach Schaden, Kills und Eigenschaden.
+Die KI rechnet für jede Waffe durch, was sie an dieser Stelle bewirken würde: Einschläge, Rückstoß bis nach /dev/null, Kettenreaktionen, Gift und Eigenschaden. Danach wählt sie die beste und wiederholt sich dabei ungern. Lohnt sich von ihrem Platz aus nichts, läuft sie zu einer besseren Stelle. Vor der eigenen Sprengladung rennt sie weg.
 
-- **Praktikant:** ungenau und ignoriert den Wind.
-- **Senior:** trifft gut und nutzt mehr Waffen.
-- **Staff Engineer:** gefährlich. Sucht fein, nutzt Wind und Gelände und geht auch mal in Position.
+- **Praktikant:** ungenau, ignoriert den Wind und kennt nur die einfacheren Waffen.
+- **Senior:** trifft gut, nutzt fast das ganze Arsenal und leistet sich ab und zu einen Patzer.
+- **Staff Engineer:** gefährlich. Sucht fein und nutzt zusätzlich Kaffee-Boost, Credits klauen, Kamera aus und Headhunter.
+
+LAN-Kabel, Golden Parachute und Workaround nutzt die KI noch nicht.
 
 ## Maps
 
