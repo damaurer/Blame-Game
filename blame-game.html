@@ -3,9 +3,19 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 1.9.3
+  VERSION: 1.10.0
 
   CHANGELOG
+  1.10.0 – Die KI versteht ihr Arsenal:
+    - KI rechnet für jede Waffe die echte Wirkung durch: Einschläge, Splitter, Rückstoß bis nach /dev/null, Fallschaden,
+      Server-Racks, Minen, Gift und Feuer; die eigene Zitterhand ist eingerechnet
+    - Neu im Repertoire: Rubber Duck, Senior Rubber Duck, Breaking Change, Legacy-Code, Refactoring, Cronjob, Reorg,
+      Deep Dive, Grep, Anstupsen, Performance Review, Standup-Applaus, Homeoffice, Notfall-Rollback;
+      Staff Engineer zusätzlich Kaffee-Boost, Credits klauen, Kamera aus, Headhunter
+    - KI läuft und springt zu besseren Stellen (oder zu Jira-Tickets) und rennt vor der eigenen Sprengladung weg;
+      ohne Ziel gräbt sie sich frei oder wechselt den Ort, statt den Zug auszusetzen
+    - Dieselbe Waffe mehrmals hintereinander wird für sie unattraktiver
+    - Praktikant kennt jetzt auch einfache Spezialwaffen, zielt aber weiter schlecht
   1.9.3 – Keine Säulen-Blockaden mehr in der Weltgenerierung:
     - Tech-Debt-Höhle: Säulen von der Decke bis zum Boden haben jetzt unten immer einen Durchgang
     - Alle Kartenformen: nach dem Erzeugen wird geprüft, ob man ohne Graben von links nach rechts kommt
@@ -197,7 +207,7 @@
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '1.9.3';
+const VERSION = '1.10.0';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -1701,12 +1711,12 @@ class Dev {
     const j = this.jet;
     if (c.up && j.fuel > 0) {
       this.vy -= 0.42; j.fuel -= 1;
-      if (GAME.tick % 2 === 0) GAME.particle({ x: this.x - this.facing * 4, y: this.y - 4, vx: (Math.random() - 0.5) * 0.6, vy: 1.5, life: 18, size: 3, color: pick(['#ffd23f', '#ff8c1a', '#6b4a2a']), kind: 'fire' });
+      if (GAME.tick % 2 === 0 && !this.sim) GAME.particle({ x: this.x - this.facing * 4, y: this.y - 4, vx: (Math.random() - 0.5) * 0.6, vy: 1.5, life: 18, size: 3, color: pick(['#ffd23f', '#ff8c1a', '#6b4a2a']), kind: 'fire' });
     }
     if (c.left) { this.vx -= 0.12; j.fuel -= 0.5; this.facing = -1; }
     if (c.right) { this.vx += 0.12; j.fuel -= 0.5; this.facing = 1; }
     this.vx = clamp(this.vx, -3.2, 3.2); this.vy = Math.max(this.vy, -4.5);
-    if (j.fuel <= 0) { this.jet = null; this.airMode = 'fall'; this.say('Kaffee alle.'); }
+    if (j.fuel <= 0) { this.jet = null; this.airMode = 'fall'; if (!this.sim) this.say('Kaffee alle.'); }
   }
 
   airStep(t) {
@@ -1744,7 +1754,7 @@ class Dev {
     if (this.airMode === 'knock' && impact > 3) {
       this.vy = -impact * 0.3; this.vx *= 0.55;
       if (impact > CONFIG.FALL_DMG_THRESHOLD && CONFIG.FALL_DMG_FACTOR > 0) this.hurt((impact - CONFIG.FALL_DMG_THRESHOLD) * CONFIG.FALL_DMG_FACTOR, 'fall');
-      AUDIO.land();
+      if (!this.sim) AUDIO.land();
       return;
     }
     this.grounded = true; this.airMode = null; this.vx = 0; this.vy = 0; this.spin = 0;
@@ -1754,9 +1764,9 @@ class Dev {
     while (!PHYSICS.onGround(t, this.x, this.y) && guard++ < 3 && !PHYSICS.bodyHits(t, this.x, this.y + 1)) this.y++;
     if (!noDamage && impact > CONFIG.FALL_DMG_THRESHOLD && CONFIG.FALL_DMG_FACTOR > 0) {
       this.hurt((impact - CONFIG.FALL_DMG_THRESHOLD) * CONFIG.FALL_DMG_FACTOR, 'fall');
-      GAME.shake(3);
+      if (!this.sim) GAME.shake(3);
     }
-    if (impact > 2) AUDIO.land();
+    if (impact > 2 && !this.sim) AUDIO.land();
   }
 
   // LAN-Kabel: pendulum on a rope anchored in the terrain
@@ -2203,13 +2213,13 @@ class Barrel extends Prop {
    ===================================================================== */
 class Duck {
   constructor(owner, x, y, dir) { this.owner = owner; this.x = x; this.y = y; this.dir = dir; this.vy = 0; this.vx = 0; this.life = 480; this.dead = false; this.blocking = true; this.focus = true; this.air = false; this.hopIn = 60; }
-  update(t) {
-    if (--this.life <= 0 || (GAME.ctl && (GAME.ctl.firePressed || GAME.ctl.click)) && this.life < 470) return this.boom();
+  update(t, c = GAME.ctl) {   // sim = silent copy for the AI's planning
+    if (--this.life <= 0 || (c && (c.firePressed || c.click)) && this.life < 470) return this.boom();
     const solidBody = (x, y) => t.solid(x, y - 1) || t.solid(x - 4, y - 3) || t.solid(x + 4, y - 3) || t.solid(x, y - 9);
     if (!this.air) {
       let moved = false;
       for (let up = 0; up <= 8; up++) if (!solidBody(this.x + this.dir * 1.3, this.y - up)) { this.x += this.dir * 1.3; this.y -= up; moved = true; break; }
-      if (!moved || --this.hopIn <= 0) { this.vy = -4.2; this.vx = this.dir * 1.6; this.air = true; this.hopIn = 50 + Math.random() * 60; if (!moved) AUDIO.quack(); }
+      if (!moved || --this.hopIn <= 0) { this.vy = -4.2; this.vx = this.dir * 1.6; this.air = true; this.hopIn = 50 + Math.random() * 60; if (!moved && !this.sim) AUDIO.quack(); }
       if (!t.solid(this.x, this.y) && !this.air) { this.air = true; this.vx = this.dir * 1.3; this.vy = 0; }
     }
     if (this.air) {
@@ -2223,9 +2233,9 @@ class Duck {
         this.y += this.vy / n;
       }
     }
-    if (this.y > t.devnullY) { this.dead = true; GAME.devnullSplash(this.x); AUDIO.quack(); }
+    if (this.y > t.devnullY) { this.dead = true; if (!this.sim) { GAME.devnullSplash(this.x); AUDIO.quack(); } }
   }
-  boom() { this.dead = true; AUDIO.quack(); GAME.explode(this.x, this.y - 5, 60, 60, 8, this.owner); }
+  boom() { this.dead = true; if (this.sim) return; AUDIO.quack(); GAME.explode(this.x, this.y - 5, 60, 60, 8, this.owner); }
   draw(g) {
     const x = Math.round(this.x), y = Math.round(this.y), f = this.dir;
     g.save(); g.translate(x, y); g.scale(f, 1);
@@ -2241,9 +2251,8 @@ class Duck {
 // Senior Rubber Duck: flies, steerable with left/right
 class SeniorDuck {
   constructor(owner, x, y, dir) { Object.assign(this, { owner, x, y, ang: dir > 0 ? -0.5 : Math.PI + 0.5, life: 540, dead: false, blocking: true, focus: true, age: 0 }); }
-  update(t) {
+  update(t, c = GAME.ctl) {
     this.age++;
-    const c = GAME.ctl;
     if (--this.life <= 0 || (c && (c.firePressed || c.click) && this.age > 10)) return this.boom();
     if (c && c.left) this.ang -= 0.065;
     if (c && c.right) this.ang += 0.065;
@@ -2252,11 +2261,11 @@ class SeniorDuck {
       this.x += Math.cos(this.ang) * sp / 4; this.y += Math.sin(this.ang) * sp / 4 + 0.02;
       if (t.solid(this.x, this.y) || GAME.devs.some(d => !d.dead && d !== this.owner && PHYSICS.pointInDev(d, this.x, this.y, 2))) return this.boom();
     }
-    if (this.age % 3 === 0) GAME.particle({ x: this.x, y: this.y, vx: 0, vy: 0.2, life: 25, size: 2, color: '#ffffff', kind: 'smoke' });
-    if (this.y > t.devnullY) { this.dead = true; GAME.devnullSplash(this.x); AUDIO.quack(); }
+    if (this.age % 3 === 0 && !this.sim) GAME.particle({ x: this.x, y: this.y, vx: 0, vy: 0.2, life: 25, size: 2, color: '#ffffff', kind: 'smoke' });
+    if (this.y > t.devnullY) { this.dead = true; if (!this.sim) { GAME.devnullSplash(this.x); AUDIO.quack(); } }
     if (this.x < -200 || this.x > t.w + 200 || this.y < -900) { this.dead = true; }
   }
-  boom() { this.dead = true; AUDIO.quack(); GAME.explode(this.x, this.y, 64, 65, 9, this.owner); }
+  boom() { this.dead = true; this.boomed = true; if (this.sim) return; AUDIO.quack(); GAME.explode(this.x, this.y, 64, 65, 9, this.owner); }
   draw(g) {
     const x = Math.round(this.x), y = Math.round(this.y), right = Math.cos(this.ang) >= 0;
     g.save(); g.translate(x, y); g.rotate(right ? this.ang : this.ang - Math.PI); g.scale(right ? 1 : -1, 1);
@@ -2843,44 +2852,71 @@ const MUSIC = {
 };
 
 /* =====================================================================
-   AI  (ballistic simulation: try many angles/powers, score the impact)
-   Levels: Praktikant (ungenau, ignoriert Wind), Senior (gut),
-           Staff Engineer (gefährlich: feine Suche, Wind, mehr Waffen, sucht Position)
+   AI  (predicts what every weapon would do, picks the best plan, walks if needed)
+   Turn:   free utilities -> think -> (walk / jet to a better spot -> think again) -> fire -> steer / run away
+   Levels: Praktikant (ungenau, ignoriert Wind, einfache Waffen), Senior (gut, fast alle Waffen),
+           Staff Engineer (gefährlich: feine Suche, alles)
    ===================================================================== */
 const AI_LEVELS = {
-  intern: { name: 'Praktikant', angleNoise: 0.1, powerNoise: 0.09, useWind: false, think: 80, angleStep: 10, powerStep: 0.1,
-            weapons: ['gitpush', 'merge', 'hotfix'], move: false },
-  senior: { name: 'Senior', angleNoise: 0.045, powerNoise: 0.035, useWind: true, think: 60, angleStep: 6, powerStep: 0.06,
-            weapons: ['gitpush', 'merge', 'hotfix', 'forcepush', 'forkbomb', 'airstrike', 'mergekonflikt', 'burnoutball', 'rageuppercut'], move: true },
-  staff:  { name: 'Staff Engineer', angleNoise: 0.01, powerNoise: 0.008, useWind: true, think: 45, angleStep: 3, powerStep: 0.04,
-            weapons: ['gitpush', 'merge', 'hotfix', 'forcepush', 'forkbomb', 'airstrike', 'rmrf', 'monolith', 'flamewar',
-                      'mergekonflikt', 'burnoutball', 'rageuppercut', 'autodeploy', 'replyall', 'spammail'], move: true },
+  intern: { name: 'Praktikant', angleNoise: 0.1, powerNoise: 0.09, useWind: false, think: 80, angleStep: 10, powerStep: 0.12, refine: 0, walks: 1, mood: 0.5, slip: 0.25, targetNoise: 80,
+            weapons: ['gitpush', 'merge', 'hotfix', 'forkbomb', 'flamewar', 'forcepush', 'rageuppercut', 'burnoutball', 'spammail', 'duck', 'breaking', 'legacy', 'airstrike', 'monolith', 'reorg', 'grep', 'rmrf'] },
+  senior: { name: 'Senior', angleNoise: 0.06, powerNoise: 0.05, useWind: true, think: 75, angleStep: 6, powerStep: 0.08, refine: 3, walks: 2, mood: 0.6, slip: 0.35, targetNoise: 75,
+            weapons: ['gitpush', 'merge', 'hotfix', 'forkbomb', 'flamewar', 'rmrf', 'mergekonflikt', 'forcepush', 'rageuppercut', 'burnoutball', 'spammail', 'anstupsen', 'duck', 'seniorduck',
+                      'breaking', 'legacy', 'airstrike', 'monolith', 'autodeploy', 'replyall', 'refactoring', 'cronjob', 'deepdive', 'grep', 'reorg', 'pip', 'applaus', 'homeoffice', 'rollback'] },
+  staff:  { name: 'Staff Engineer', angleNoise: 0.01, powerNoise: 0.008, useWind: true, think: 65, angleStep: 4, powerStep: 0.06, refine: 6, walks: 3, mood: 0.25, slip: 0.05, targetNoise: 12,
+            weapons: ['gitpush', 'merge', 'hotfix', 'forkbomb', 'flamewar', 'rmrf', 'mergekonflikt', 'forcepush', 'rageuppercut', 'burnoutball', 'spammail', 'anstupsen', 'duck', 'seniorduck',
+                      'breaking', 'legacy', 'airstrike', 'monolith', 'autodeploy', 'replyall', 'refactoring', 'cronjob', 'deepdive', 'grep', 'reorg', 'pip', 'applaus', 'homeoffice', 'rollback',
+                      'kaffee', 'creditklauen', 'kameraaus', 'headhunter'] },
 };
 
 const AI = {
   brain: null,
+  BUDGET: 45000,     // simulated pixels per frame (keeps the frame rate smooth)
+  THROWN: ['gitpush', 'merge', 'forkbomb', 'rmrf', 'flamewar', 'mergekonflikt'],
 
   onTurnStart(G, tm, dev) {
     this.brain = null;
     if (!tm.ai) return;
     const L = AI_LEVELS[tm.ai] || AI_LEVELS.senior;
-    this.brain = { tm, dev, L, phase: 'think', wait: L.think, search: null, plan: null, tries: 0, walkTicks: 0, walkDir: 0, aimTicks: 0, blocked: 0, idle: 0 };
+    this.brain = { tm, dev, L, phase: 'think', wait: L.think, search: null, plan: null, move: null, walks: 0, jets: 0, blocked: 0, idle: 0, work: 0, tools: 0 };
+    tm.aiUsed = tm.aiUsed || [];   // the last weapons of this team: repeating oneself is boring
     dev.say(pick(tm.key === 'ai' ? QUIPS.aiThinkBot : QUIPS.aiThink), 90);
   },
 
-  // simulate a projectile weapon; returns { x, y } of the impact or null (off-map / /dev/null)
-  simulate(G, dev, w, facing, aim, power, fuseTicks, useWind) {
-    const t = G.terrain, a = { x: Math.cos(aim) * facing, y: Math.sin(aim) };
-    const sp = Math.max(1.5, w.maxSpeed * power);
-    let x = dev.x + a.x * 12, y = dev.y - 8 + a.y * 12, vx = a.x * sp, vy = a.y * sp;
-    const wind = useWind ? G.wind : 0, bounce = w.bounce || 0, grav = w.gravity ?? 1;
-    const hitDevs = bounce === 0;
-    let fuse = fuseTicks ?? null;
-    for (let age = 1; age < 700; age++) {
-      if (fuse !== null && --fuse <= 0) return { x, y };
-      vy = Math.min(vy + CONFIG.GRAVITY * grav, 16);
-      if (w.wind) vx += wind * CONFIG.WIND_ACCEL;
+  /* ---------- the AI's picture of the world ---------- */
+  // everything the AI knows; `x, y` = where the thinking dev would stand (it may plan for another place)
+  world(G, b, x = b.dev.x, y = b.dev.y) {
+    const W = { G, b, t: G.terrain, dev: b.dev, wind: b.L.useWind ? G.wind : 0, units: [], enemies: [], mates: 0 };
+    for (const d of G.devs) {
+      if (d.dead || G.hidden(d)) continue;   // "Kamera aus": the AI must not aim at devs it cannot see
+      const own = d.teamKey === b.dev.teamKey, u = { d, own, self: d === b.dev, x: d.x, y: d.y, nerves: d.nerves, dead: false };
+      if (u.self) { u.x = x; u.y = y; W.me = u; } else if (own) W.mates++;
+      W.units.push(u); if (!own) W.enemies.push(u);
+    }
+    W.barrels = G.props.filter(p => p instanceof Barrel && !p.dead);
+    W.mines = G.props.filter(p => p instanceof Mine && !p.dead);
+    return W;
+  },
+  has(W, key) { return W.b.L.weapons.includes(key) && W.G.ammoOf(W.b.tm, WEAPONS[key]) > 0; },
+
+  // flight of a projectile; returns { x, y } of the impact or null (off-map / /dev/null).
+  // `marks` (ticks): do not explode, return the positions at these times instead (one flight = all fuses)
+  fly(W, x, y, vx, vy, o) {
+    const t = W.t, wind = o.wind ? W.wind * CONFIG.WIND_ACCEL : 0, grav = CONFIG.GRAVITY * (o.gravity ?? 1), bounce = o.bounce || 0, out = o.marks ? [] : null;
+    const end = o.marks ? o.marks[o.marks.length - 1] : o.fuse || 700;
+    for (let age = 1; age <= end; age++) {
+      if (o.fuse && age >= o.fuse) return { x, y };
+      if (out && age === o.marks[out.length]) { out.push({ x, y }); if (out.length === o.marks.length) return out; }
+      if (o.target && age > 16 && age < 420) {   // same steering as Projectile.update
+        let diff = Math.atan2(o.target.y - y, o.target.x - x) - Math.atan2(vy, vx);
+        while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2;
+        const na = Math.atan2(vy, vx) + clamp(diff, -0.1, 0.1), sp = Math.min(8.5, Math.hypot(vx, vy) + 0.2);
+        vx = Math.cos(na) * sp; vy = Math.sin(na) * sp;
+      } else { vy = Math.min(vy + grav, 16); vx += wind; }
       const n = Math.max(1, Math.ceil(Math.hypot(vx, vy))), sx = vx / n, sy = vy / n;
+      W.b.work += n + 4;
+      let close = false;   // only look for direct hits pixel by pixel when somebody is near this step
+      if (!bounce) for (const u of W.units) if (Math.abs(u.x - x) < n + 8 && Math.abs(u.y - 9 - y) < n + 12) { close = true; break; }
       for (let i = 0; i < n; i++) {
         const px = x, py = y; x += sx; y += sy;
         if (t.solid(x, y)) {
@@ -2889,165 +2925,549 @@ const AI = {
           const v = bounceVec(t, x, y, vx, vy, bounce); vx = v.vx; vy = v.vy;
           break;
         }
-        if (hitDevs) for (const d of G.devs) {
-          if (d.dead || (d === dev && age < 12)) continue;
-          if (PHYSICS.pointInDev(d, x, y, 1)) return { x, y };
+        if (close) for (const u of W.units) {
+          if (u.self && age < 12 && !o.noOwner) continue;
+          if (PHYSICS.pointInDev(u, x, y, 1)) return { x, y };
         }
-        if (y > t.devnullY || x < -300 || x > t.w + 300) return null;
+        if (y > t.devnullY || x < -300 || x > t.w + 300) return out && out.length ? out : null;
       }
+    }
+    return out && out.length ? out : null;
+  },
+  throwAt(W, w, facing, aim, power, o) {
+    const ax = Math.cos(aim) * facing, ay = Math.sin(aim), sp = Math.max(1.5, w.maxSpeed * power);
+    return this.fly(W, W.me.x + ax * 12, W.me.y - 8 + ay * 12, ax * sp, ay * sp, { wind: w.wind, bounce: w.bounce, gravity: w.gravity, ...o });
+  },
+  // straight shot from the hand; returns { x, y, unit } or null
+  ray(W, facing, aim, len) {
+    const ax = Math.cos(aim) * facing, ay = Math.sin(aim), t = W.t;
+    let x = W.me.x + ax * 8, y = W.me.y - 8 + ay * 8;
+    for (let i = 0; i < len; i++) {
+      x += ax; y += ay; W.b.work++;
+      if (t.solid(x, y)) return { x, y, unit: null };
+      for (const u of W.units) if (!u.self && PHYSICS.pointInDev(u, x, y)) return { x, y, unit: u };
+      if (y > t.devnullY || x < -50 || x > t.w + 50) return null;
     }
     return null;
   },
 
-  // expected value of an explosion at (x, y) for the team of `dev`
-  score(G, dev, x, y, r, dmg) {
-    let s = 0;
-    for (const d of G.devs) {
-      if (d.dead || G.hidden(d)) continue;   // "Kamera aus": the AI must not aim at devs it cannot see
-      const c = d.center(), dist = Math.hypot(c.x - x, c.y - y), reach = r + 10;
-      if (dist > reach) continue;
-      const k = 1 - dist / reach, hp = dmg * (0.35 + 0.65 * k);
-      if (d === dev) s -= hp * 2.2 + (hp >= d.nerves ? 120 : 0);
-      else if (d.teamKey === dev.teamKey) s -= hp * 1.3 + (hp >= d.nerves ? 60 : 0);
-      else s += Math.min(hp, d.nerves) + (hp >= d.nerves ? 50 : 0) + (d.y > G.terrain.devnullY - 80 ? 10 : 0);
+  // where does a knocked dev end up? off = falls into /dev/null, fall = damage on landing
+  knocked(W, u, vx, vy) {
+    let x = u.x, y = u.y - 4;
+    for (let k = 0; k < 220; k++) {
+      vy = Math.min(vy + CONFIG.GRAVITY, CONFIG.MAX_FALL);
+      const n = Math.max(1, Math.ceil(Math.max(Math.abs(vx), Math.abs(vy)))); W.b.work += n;
+      for (let i = 0; i < n; i++) {
+        x += vx / n; y += vy / n;
+        if (y > W.t.devnullY) return { off: true, fall: 0 };
+        if (W.t.solid(x, y)) {
+          if (vy < 0 || W.t.solid(x, y - 8)) { x -= vx / n; y -= vy / n; vx *= -0.35; vy = Math.max(vy, 0); if (W.t.solid(x, y)) return { off: false, fall: 0 }; break; }
+          return { off: false, fall: Math.max(0, vy - CONFIG.FALL_DMG_THRESHOLD) * CONFIG.FALL_DMG_FACTOR };
+        }
+      }
     }
-    for (const p of G.props) if (p instanceof Barrel && Math.hypot(p.x - x, p.y - 10 - y) < r) s += 5;
-    return s;
+    return { off: false, fall: 0 };
   },
 
-  // value of poisoning everyone within r of (x, y): enemies not yet poisoned count, own team costs
-  poisonScore(G, dev, x, y, r) {
-    let s = 0;
-    for (const d of G.devs) {
-      if (d.dead || d.poison || G.hidden(d) || Math.hypot(d.x - x, d.y - 9 - y) > r) continue;
-      const v = Math.min(18, Math.max(0, d.nerves - 1));
-      if (d.teamKey === dev.teamKey) s -= v * 1.5 + (d === dev ? 10 : 0); else s += v;
+  /* ---------- how good is it? ---------- */
+  // hits: { x, y, r, dmg, knock } explosions, { u, dmg, vx, vy } direct blows, { x, y, r, gas } poison, { x, y, fire } flames
+  value(W, hits) {
+    let s = 0, foes = 0, killed = 0;
+    const all = [...hits];
+    // Server-Racks and Legacy-Code nearby go off too
+    for (let i = 0; i < all.length && all.length < 14; i++) {
+      const h = all[i]; if (!h.r || !h.dmg) continue;
+      for (const p of W.barrels) { const d = Math.hypot(p.x - h.x, p.y - 6 - h.y), k = 1 - d / (h.r + 12); if (k > 0 && h.dmg * k >= p.hp && !all.some(a => a.prop === p)) all.push({ x: p.x, y: p.y - 10, r: 55, dmg: 45, knock: 7, prop: p }); }
+      for (const p of W.mines) if (Math.hypot(p.x - h.x, p.y - 6 - h.y) < h.r + 12 && !all.some(a => a.prop === p)) all.push({ x: p.x, y: p.y - 3, r: 42, dmg: 41, knock: 6, prop: p });
     }
+    for (const u of W.units) {
+      if (!u.own) foes++;
+      const cx = u.x, cy = u.y - DEV_H / 2;
+      let dmg = 0, poison = 0, push = 0, kvx = 0, kvy = 0;
+      for (const h of all) {
+        if (h.u) { if (h.u === u) { dmg += h.dmg; push = 99; kvx = h.vx; kvy = h.vy; } continue; }
+        const dx = cx - h.x, dy = cy - h.y, dist = Math.hypot(dx, dy);
+        if (h.gas) { if (dist < h.r && !u.d.poison) poison = 1; continue; }
+        if (h.fire) { if (Math.abs(dx) < 48 && Math.abs(dy) < 34) dmg += h.fire * (1 - Math.abs(dx) / 60); continue; }
+        const reach = h.r + 10; if (dist > reach) continue;
+        const k = 1 - dist / reach; dmg += h.dmg * (0.35 + 0.65 * k);
+        if (h.knock * k > push) { push = h.knock * k; const nx = dist > 0.01 ? dx / dist : 0, ny = dist > 0.01 ? dy / dist : -1; kvx = nx * push; kvy = Math.min(ny * push, 0) - push * 0.6; }
+      }
+      if (!dmg && !poison && !push) continue;
+      let off = false;
+      if (push > 1.5) { const k = this.knocked(W, u, kvx, kvy); off = k.off; dmg += k.fall; }
+      const kill = off || dmg >= u.nerves, loss = off ? u.nerves : Math.min(dmg, u.nerves);
+      let v = loss + (kill ? 45 : 0);
+      if (poison && !kill) v += Math.min(u.nerves - 1, 5 * clamp(W.G.match.deadlineRound - W.G.round + 1, 1, 5)) * 0.8;
+      if (!u.own) { s += v; if (kill) killed++; }
+      else if (u.self) s -= v * 1.7 + (kill ? 50 : 0);
+      else s -= v * 1.35;
+    }
+    if (foes && killed === foes) s += 60;   // this wins the match
     return s;
   },
+  blast(w, p, scale = 1) { const e = w.explosion; return { x: p.x, y: p.y, r: e.radius, dmg: e.damage * scale, knock: e.knock }; },
 
-  // open sky above (x, y)? (needed for weapons that come from above)
-  skyOpen(G, x, y) {
-    for (let yy = y - 24; yy > 0; yy -= 6) if (G.terrain.solid(x, yy)) return false;
+  // hits of a thrown weapon that goes off at p
+  thrownHits(W, key, p) {
+    const w = WEAPONS[key], hits = [this.blast(w, p)];
+    if (key === 'flamewar') hits.push({ x: p.x, y: p.y, fire: 22 });
+    if (key === 'mergekonflikt') hits.push({ x: p.x + W.wind * 26, y: p.y - 6, r: 60, gas: true });
+    if (key === 'forkbomb' && W.units.some(u => Math.hypot(u.x - p.x, u.y - p.y) < 150)) for (let i = 0; i < 5; i++) {
+      const c = this.fly(W, p.x, p.y - 4, (i - 2) * 1.4, -5.5, { noOwner: true });
+      if (c) hits.push(this.blast(SUB.cluster, c, 0.6));   // they scatter, so count them only partly
+    }
+    return hits;
+  },
+  // 5 bombs / 4 mails from the sky, exactly like fire() does it
+  skyHits(W, key, facing, tx, ty) {
+    const hits = [];
+    if (key === 'airstrike') for (let i = 0; i < 5; i++) {
+      const c = this.fly(W, tx - facing * 150 + (i - 2) * 26, -80 - i * 6, facing * 3.2, 2, { wind: true, noOwner: true });
+      if (c) hits.push(this.blast(SUB.bomb, c, hits.length ? 0.7 : 1));
+    } else if (key === 'replyall') {
+      const fall = (-2 + Math.sqrt(4 + 2 * CONFIG.GRAVITY * Math.max(0, ty + 80))) / CONFIG.GRAVITY;
+      for (let i = 0; i < 4; i++) {
+        const c = this.fly(W, tx - facing * 3 * fall + (i - 1.5) * 30, -80, facing * 3, 2, { noOwner: true });
+        if (c) hits.push(this.blast(SUB.mail, c, 0.7), { x: c.x + W.wind * 26, y: c.y - 6, r: 46, gas: true });
+      }
+    } else if (key === 'monolith') {
+      let y = -60, n = 0;
+      while (y < W.t.devnullY && n < 5) { if (W.t.solid(tx, y)) { n++; hits.push(n < 5 ? { x: tx, y, r: 40, dmg: n > 1 ? 18 : 30, knock: 6 } : { x: tx, y, r: 70, dmg: 30, knock: 9 }); y += 38; } else y++; }
+      W.b.work += 1300;
+    }
+    return hits;
+  },
+
+  // expected value of a plan if it is carried out with this aim / power / target
+  outcome(W, p, aim = p.aim, power = p.power, target = p.target) {
+    const w = WEAPONS[p.key], f = p.facing;
+    switch (p.key) {
+      case 'gitpush': case 'merge': case 'forkbomb': case 'rmrf': case 'flamewar': case 'mergekonflikt': {
+        const c = this.throwAt(W, w, f, aim, power, { fuse: this.fuseOf(p) });
+        return c ? this.value(W, this.thrownHits(W, p.key, c)) : 0;
+      }
+      case 'hotfix': { const c = this.ray(W, f, aim, 900); return c ? this.value(W, [{ x: c.x, y: c.y, r: 14, dmg: 25, knock: 3.5 }, { x: c.x, y: c.y, r: 14, dmg: 18, knock: 3 }]) : 0; }
+      case 'burnoutball': { const c = this.ray(W, f, aim, 300); return c ? this.value(W, [this.blast(w, c)]) : 0; }
+      case 'spammail': {
+        const hits = [];
+        for (let i = -2; i <= 2; i++) { const c = this.ray(W, f, aim + i * 0.025, 700); if (c) hits.push({ x: c.x, y: c.y, r: 6, dmg: 9, knock: 1.6 }); }
+        return hits.length ? this.value(W, hits) : 0;
+      }
+      case 'airstrike': case 'replyall': case 'monolith': return this.value(W, this.skyHits(W, p.key, f, target.x, target.y));
+      case 'autodeploy': {
+        const sx = Math.sign(target.x - W.me.x) || f, c = this.fly(W, W.me.x + sx * 4, W.me.y - 20, sx * 0.8, -6.5, { target });
+        return c ? this.value(W, [this.blast(w, c)]) : 0;
+      }
+    }
+    return p.score;
+  },
+  fuseOf(p) { return p.key === 'rmrf' ? 200 : p.key === 'mergekonflikt' ? 150 : WEAPONS[p.key].fuse ? p.fuse * 60 : null; },
+  // average over the own shakiness: a shot that only works with perfect aim is worth less to a Senior than to a Staff Engineer
+  expected(W, p) {
+    const L = W.b.L, w = WEAPONS[p.key];
+    if (L === AI_LEVELS.intern) return p.score;   // interns believe in themselves
+    let s = p.score * 1.5, n = 1.5;
+    for (const [a, q] of [[-0.6, 0.4], [0.6, -0.4], [-0.35, -0.6], [0.35, 0.6]]) {
+      s += w.mode === 'target' ? this.outcome(W, p, 0, 1, { x: p.target.x + a * L.targetNoise, y: p.target.y }) : this.outcome(W, p, p.aim + a * L.angleNoise, clamp(p.power + q * L.powerNoise, 0.1, 1));
+      n++;
+    }
+    return s / n;
+  },
+
+  /* ---------- walking ---------- */
+  // one decision for walking in direction dir; used by the real dev and by the simulation
+  step(t, d, dir, mem) {
+    const nope = { stop: true };
+    if (!d.grounded) return {};
+    for (const m of GAME.props) if (m instanceof Mine && !m.dead && Math.abs(m.y - d.y) < 40 && (m.x - d.x) * dir > 0 && Math.abs(m.x - d.x) < 52) return nope;
+    const ax = d.x + dir * 9; let ground = false;
+    for (let y = Math.round(d.y) - 8; y < d.y + 90 && y < t.devnullY - 4; y++) if (t.solid(ax, y)) { ground = true; break; }
+    mem.stuck = mem.lastX === d.x ? (mem.stuck || 0) + 1 : 0; mem.lastX = d.x;
+    if (ground && mem.stuck < 6) return { go: true };
+    if (mem.jumps > 5 || mem.jumpX !== undefined && Math.abs(mem.jumpX - d.x) < 8) return nope;   // the same jump did not work before
+    const j = this.ghost(d); j.facing = dir; j.launch(dir * CONFIG.JUMP_VX, CONFIG.JUMP_VY, 'jump');   // jump over the gap / onto the step, but only with a safe landing
+    for (let k = 0; k < 160 && !j.grounded; k++) { j.airStep(t); if (j.y > t.devnullY - 6) return nope; }
+    if (!j.grounded || j.pain || (j.x - d.x) * dir < 8 || GAME.props.some(m => m instanceof Mine && !m.dead && Math.hypot(m.x - j.x, m.y - j.y) < 48)) return nope;
+    mem.jumps = (mem.jumps || 0) + 1; mem.jumpX = d.x; mem.stuck = 0;
+    return { go: true, jump: true };
+  },
+  // a silent copy of a dev for movement simulations
+  ghost(d, x = d.x, y = d.y) {
+    const g = Object.create(Dev.prototype);
+    return Object.assign(g, { x, y, vx: d.vx, vy: d.vy, facing: d.facing, grounded: d.grounded, airMode: d.airMode, spin: 0, walkAnim: 0, rope: null, jet: null, chute: false, tool: null, sim: true, pain: 0, hurt(n) { this.pain += n; return 0; } });
+  },
+  // positions reachable on foot in `ticks`; visit(ghost, tick) for every tick on the ground
+  walk(W, dir, ticks, visit) {
+    const g = this.ghost(W.me.d, W.me.x, W.me.y), mem = {};
+    g.grounded = true;
+    for (let k = 0; k < ticks; k++) {
+      W.b.work += 60;
+      if (g.grounded) {
+        const s = this.step(W.t, g, dir, mem);
+        if (s.stop) break;
+        g.facing = dir;
+        if (!PHYSICS.onGround(W.t, g.x, g.y)) g.launch(0, 0, 'fall');
+        else {
+          let st = CONFIG.WALK_SPEED + (g._walkAcc || 0);
+          while (st >= 1) { st -= 1; if (!g.walkPixel(W.t, dir)) { st = 0; break; } if (!g.grounded) break; }
+          g._walkAcc = st;
+          if (s.jump) g.launch(dir * CONFIG.JUMP_VX, CONFIG.JUMP_VY, 'jump');
+        }
+      }
+      if (!g.grounded) g.airStep(W.t);
+      if (g.pain || g.y > W.t.devnullY - 6) break;
+      if (visit && g.grounded && visit(g, k) === false) break;
+    }
+    return g;
+  },
+  // best way to run from (x, y): { dir, me } with the position after the retreat time
+  flee(W, x, y, ticks) {
+    let best = { dir: 0, x: W.me.x, y: W.me.y, dist: Math.hypot(W.me.x - x, W.me.y - 8 - y) };
+    for (const dir of [-1, 1]) this.walk(W, dir, Math.max(0, ticks - 12), g => { const dist = Math.hypot(g.x - x, g.y - 8 - y); if (dist > best.dist) best = { dir, x: g.x, y: g.y, dist }; });
+    return best;
+  },
+
+  /* ---------- plans ---------- */
+  plan(key, facing, score, o = {}) { return { key, facing, aim: 0, power: 1, fuse: 3, score, ...o }; },
+
+  // blows, charges and other things for the immediate neighbourhood
+  *closeCombat(W) {
+    const me = W.me, near = (r, h) => W.enemies.filter(e => Math.abs(e.x - me.x) < r && Math.abs(e.y - me.y) < h);
+    const blow = (px, py, r, h, make) => W.units.filter(u => !u.self && (h ? Math.abs(u.x - px) < r && Math.abs(u.y - 9 - py) < h : Math.hypot(u.x - px, u.y - 9 - py) < r)).map(make);
+    for (const f of [-1, 1]) {
+      if (near(32, 28).length) {
+        if (this.has(W, 'forcepush')) for (const aim of [-1.2, -0.8, -0.45, -0.1]) {
+          const hits = blow(me.x + f * 10, me.y - 9, 20, 0, u => ({ u, dmg: 18, vx: Math.cos(aim) * f * 10.5, vy: Math.sin(aim) * 10.5 - 2 }));
+          if (hits.length) yield this.plan('forcepush', f, this.value(W, hits) + 6, { aim });
+        }
+        if (this.has(W, 'rageuppercut')) { const hits = blow(me.x + f * 8, me.y - 9, 16, 22, u => ({ u, dmg: 30, vx: f * 1.8, vy: -9.5 })); if (hits.length) yield this.plan('rageuppercut', f, this.value(W, hits)); }
+        if (this.has(W, 'anstupsen')) { const hits = blow(me.x + f * 10, me.y - 9, 10, 14, u => ({ u, dmg: 0, vx: f * 2.4, vy: -1.6 })); if (hits.length) yield this.plan('anstupsen', f, this.value(W, hits)); }
+      }
+      // charges: drop it, run, and count what is left of us afterwards
+      const drop = (key, x, y, r, dmg, knock, sure, fuse) => {
+        const run = this.flee(W, x, y, Math.min(fuse, (W.G.match.retreatTime + 1) * CONFIG.TICK_HZ)), ox = me.x, oy = me.y;
+        me.x = run.x; me.y = run.y; const s = this.value(W, [{ x, y, r, dmg, knock }]) * sure; me.x = ox; me.y = oy;
+        return this.plan(key, f, s, { flee: run.dir });
+      };
+      if (this.has(W, 'breaking') && near(85, 70).length) yield drop('breaking', me.x + f * 9, me.y - 4, 80, 75, 10, 1, 300);
+      if (this.has(W, 'legacy') && W.enemies.some(e => Math.hypot(e.x - me.x - f * 10, e.y - 8 - me.y) < 33)) yield drop('legacy', me.x + f * 10, me.y - 5, 42, 45, 6, 0.92, 210);
+      if (this.has(W, 'grep')) {
+        const hits = W.enemies.filter(e => (e.x - me.x) * f > 6 && (e.x - me.x) * f < 175 && Math.abs(e.y - me.y) < 10).map(u => ({ u, dmg: 15, vx: f * 3, vy: -2 }));
+        if (hits.length && this.tunnelSafe(W, f)) yield this.plan('grep', f, this.value(W, hits) * 0.8);
+      }
+    }
+    if (this.has(W, 'deepdive')) {
+      const hits = W.enemies.filter(e => Math.abs(e.x - me.x) < 10 && e.y > me.y + 8 && e.y < me.y + 170).map(u => ({ u, dmg: 18, vx: 0, vy: -3 }));
+      if (hits.length && this.knocked(W, me, 0, 0).off === false) yield this.plan('deepdive', 1, this.value(W, hits) * 0.8);
+    }
+  },
+
+  // Grep digs about 180 px: is there firm ground all the way (and no Legacy-Code)?
+  tunnelSafe(W, f) {
+    for (let k = 10; k <= 200; k += 5) {
+      const x = W.me.x + f * k; let ground = false;
+      if (W.mines.some(m => Math.abs(m.x - x) < 45 && Math.abs(m.y - W.me.y) < 45)) return false;
+      for (let y = W.me.y; y < W.me.y + 80 && y < W.t.devnullY - 4; y += 2) if (W.t.solid(x, y)) { ground = true; break; }
+      if (!ground) return false;
+    }
     return true;
   },
 
-  // incremental search (generator) so the frame rate stays smooth
-  *search(G, b) {
-    const { dev, tm, L } = b;
-    let best = null;
-    const consider = (plan) => { if (!best || plan.score > best.score) best = plan; };
-    const enemies = G.devs.filter(d => !d.dead && d.teamKey !== dev.teamKey && !G.hidden(d));
-    const has = k => L.weapons.includes(k) && G.ammoOf(tm, WEAPONS[k]) > 0;
-    let budget = 0;
-    for (const key of ['gitpush', 'merge', 'forkbomb', 'rmrf', 'flamewar', 'mergekonflikt']) {
-      if (!has(key)) continue;
-      const w = WEAPONS[key];
-      const fuses = w.fuse ? (L === AI_LEVELS.staff ? [2, 3, 4] : [3]) : [null];
-      for (const facing of [-1, 1]) for (let deg = -85; deg <= 80; deg += L.angleStep) for (let pw = 0.25; pw <= 1.001; pw += L.powerStep) for (const fz of fuses) {
-        const aim = deg * Math.PI / 180;
-        const fuseTicks = key === 'rmrf' ? 200 : key === 'mergekonflikt' ? 150 : fz ? fz * 60 : null;
-        const hit = this.simulate(G, dev, w, facing, aim, pw, fuseTicks, L.useWind);
-        if (hit) {
-          const e = w.explosion;
-          let sc = this.score(G, dev, hit.x, hit.y, e.radius, e.damage);
-          if (key === 'forkbomb') sc *= 1.25;
-          if (key === 'flamewar') sc *= 0.8;
-          if (key === 'mergekonflikt') sc = sc * 0.5 + this.poisonScore(G, dev, hit.x, hit.y - 6, 60) * 1.1;
-          if (key === 'rmrf' && sc < 80) sc *= 0.5;   // save the big one for a good moment
-          consider({ key, facing, aim, power: pw, fuse: fz || 3, score: sc, impact: hit });
-        }
-        if (++budget % 120 === 0) yield;
-      }
+  // straight shots at everyone in sight
+  *lineOfSight(W) {
+    for (const e of W.enemies) {
+      const dx = e.x - W.me.x, dy = e.y - 0.5 - W.me.y, dist = Math.hypot(dx, dy), facing = dx < 0 ? -1 : 1;
+      if (dist > 880) continue;
+      const aim = clamp(Math.atan2(dy, Math.abs(dx)), -Math.PI / 2, Math.PI / 2), c = this.ray(W, facing, aim, 900);
+      if (!c || c.unit !== e) continue;
+      for (const [key, max] of [['hotfix', 880], ['spammail', 420], ['burnoutball', 285]]) if (dist < max && this.has(W, key)) { const p = this.plan(key, facing, 0, { aim }); p.score = this.outcome(W, p); yield p; }
     }
-    // Hotfix: straight shot at a visible enemy
-    if (has('hotfix')) for (const e of enemies) {
-      const c = e.center(), h = dev.hand(), dx = c.x - h.x, dy = c.y - h.y, dist = Math.hypot(dx, dy);
-      if (dist > 700) continue;
-      const facing = dx < 0 ? -1 : 1, aim = clamp(Math.atan2(dy, Math.abs(dx)), -Math.PI / 2, Math.PI / 2);
-      const hit = raycast(G.terrain, h.x + dx / dist * 8, h.y + dy / dist * 8, dx / dist, dy / dist, 900, dev);
-      if (hit && hit.dev === e) consider({ key: 'hotfix', facing, aim, power: 1, fuse: 3, score: Math.min(50, e.nerves) + (e.nerves <= 50 ? 40 : 0) - 2, impact: hit });
-    }
-    // Spam-Mail: burst of 12 small hits along a free line (scatters a bit, so only medium range)
-    if (has('spammail')) for (const e of enemies) {
-      const c = e.center(), h = dev.hand(), dx = c.x - h.x, dy = c.y - h.y, dist = Math.hypot(dx, dy);
-      if (dist > 450) continue;
-      const facing = dx < 0 ? -1 : 1, aim = clamp(Math.atan2(dy, Math.abs(dx)), -Math.PI / 2, Math.PI / 2);
-      const hit = raycast(G.terrain, h.x + dx / dist * 8, h.y + dy / dist * 8, dx / dist, dy / dist, 700, dev);
-      const exp = 50 * (1 - dist / 900);
-      if (hit && hit.dev === e) consider({ key: 'spammail', facing, aim, power: 1, fuse: 3, score: Math.min(exp, e.nerves) + (e.nerves <= exp ? 35 : 0) - 4, impact: hit });
-    }
-    // Burnout-Ball: short straight fireball (about 300 px), hits hard and knocks far
-    if (has('burnoutball')) for (const e of enemies) {
-      const c = e.center(), h = dev.hand(), dx = c.x - h.x, dy = c.y - h.y, dist = Math.hypot(dx, dy);
-      if (dist > 280) continue;
-      const facing = dx < 0 ? -1 : 1, aim = clamp(Math.atan2(dy, Math.abs(dx)), -Math.PI / 2, Math.PI / 2);
-      const hit = raycast(G.terrain, h.x + dx / dist * 8, h.y + dy / dist * 8, dx / dist, dy / dist, 320, dev);
-      if (hit && hit.dev === e) consider({ key: 'burnoutball', facing, aim, power: 1, fuse: 3, score: this.score(G, dev, hit.x, hit.y, 14, 30) + 8, impact: hit });
-    }
-    // Rage-Quit-Uppercut: enemy directly in front
-    if (has('rageuppercut')) for (const e of enemies) {
-      if (Math.abs(e.x - dev.x) < 20 && Math.abs(e.y - dev.y) < 18) {
-        const facing = e.x < dev.x ? -1 : 1;
-        consider({ key: 'rageuppercut', facing, aim: 0, power: 1, fuse: 3, score: Math.min(30, e.nerves) + (e.nerves <= 30 ? 50 : 0) + 5, impact: { x: e.x, y: e.y } });
-      }
-    }
-    // Auto-Deploy: homing rocket, needs open sky above us and the target
-    if (has('autodeploy') && this.skyOpen(G, dev.x, dev.y - 20)) for (const e of enemies) {
-      if (!this.skyOpen(G, e.x, e.y - 10)) continue;
-      const sc = this.score(G, dev, e.x, e.y - 9, 46, 50);
-      consider({ key: 'autodeploy', facing: e.x < dev.x ? -1 : 1, aim: 0, power: 1, fuse: 3, score: sc * 0.95, target: { x: e.x, y: e.y - 9 }, impact: { x: e.x, y: e.y } });
-    }
-    // Allen antworten: poison rain on a group under open sky
-    if (has('replyall')) for (const e of enemies) {
-      if (!this.skyOpen(G, e.x, e.y - 10)) continue;
-      const sc = this.poisonScore(G, dev, e.x, e.y - 9, 75) * 1.2 + this.score(G, dev, e.x, e.y - 9, 30, 8) * 0.5;
-      consider({ key: 'replyall', facing: e.x < dev.x ? -1 : 1, aim: 0, power: 1, fuse: 3, score: sc, target: { x: e.x, y: e.y - 9 }, impact: { x: e.x, y: e.y } });
-    }
-    // Force Push: enemy right next to us
-    if (has('forcepush')) for (const e of enemies) {
-      if (Math.abs(e.x - dev.x) < 22 && Math.abs(e.y - dev.y) < 14) {
-        const facing = e.x < dev.x ? -1 : 1;
-        consider({ key: 'forcepush', facing, aim: -0.5, power: 1, fuse: 3, score: 25 + (e.nerves <= 18 ? 50 : 0), impact: { x: e.x, y: e.y } });
-      }
-    }
-    // Management-Entscheidung / Monolith: aim at enemy clusters from above
-    for (const key of ['airstrike', 'monolith']) {
-      if (!has(key)) continue;
-      for (const e of enemies) {
-        let sc = 0;
-        for (const o of G.devs) if (!o.dead && !G.hidden(o) && Math.abs(o.x - e.x) < 70) sc += o.teamKey === dev.teamKey ? -45 : 35;
-        if (key === 'monolith') sc *= 1.2;
-        consider({ key, facing: e.x < dev.x ? -1 : 1, aim: 0, power: 1, fuse: 3, score: sc * 0.9, target: { x: e.x + (key === 'airstrike' ? 0 : 0), y: e.y - 40 }, impact: { x: e.x, y: e.y } });
-      }
-    }
-    b.plan = best;
   },
 
+  // throw / launch: the grid search over angle, power and fuse
+  *thrown(W, keys, aStep, pStep, refine) {
+    for (const key of keys) {
+      if (!this.has(W, key)) continue;
+      const w = WEAPONS[key], fixed = this.fuseOf({ key, fuse: 3 }), marks = w.fuse ? [60, 120, 180, 240, 300] : null, reach = (key === 'forkbomb' ? 120 : key === 'mergekonflikt' ? 70 : w.explosion.radius + 12) + (key === 'flamewar' ? 25 : 0);
+      const top = [];
+      const shoot = (facing, deg, pw) => {
+        const aim = deg * Math.PI / 180, r = this.throwAt(W, w, facing, aim, pw, marks ? { marks } : { fuse: fixed });
+        if (!r) return null;
+        let best = null;
+        (marks ? r : [r]).forEach((c, i) => {
+          let d = 1e9; for (const e of W.enemies) d = Math.min(d, Math.hypot(e.x - c.x, e.y - 9 - c.y));
+          const p = this.plan(key, facing, 0, { aim, power: pw, fuse: marks ? i + 1 : 3, near: d, deg });
+          if (d < reach) p.score = this.value(W, this.thrownHits(W, key, c));
+          else if (key === 'gitpush') {   // nobody in reach: at least blast a way towards them, but not at our own feet
+            const open = this.value(W, this.thrownHits(W, key, c)); p.score = open < 0 ? open : Math.max(0, 7 - d / 90);
+          }
+          if (!best || p.score > best.score) best = p;
+        });
+        return best;
+      };
+      for (const facing of [-1, 1]) for (let deg = -86; deg <= 80; deg += aStep) for (let pw = 0.22; pw <= 1.001; pw += pStep) {
+        const p = shoot(facing, deg, pw);
+        if (p && p.score > 0) { top.push(p); if (top.length > 24) { top.sort((a, b) => b.score - a.score); top.length = 12; } }
+        if (W.b.work > this.BUDGET) yield null;
+      }
+      top.sort((a, b) => b.score - a.score);
+      for (const p of top.slice(0, refine)) for (const [da, dp] of [[-0.5, 0], [0.5, 0], [0, -0.5], [0, 0.5], [-0.25, 0.25], [0.25, -0.25]]) {
+        const q = shoot(p.facing, p.deg + da * aStep, clamp(p.power + dp * pStep, 0.1, 1)); if (q) top.push(q);
+        if (W.b.work > this.BUDGET) yield null;
+      }
+      top.sort((a, b) => b.score - a.score);
+      for (const p of top.slice(0, 5)) yield p;
+    }
+  },
+
+  // things that come from above
+  *fromAbove(W) {
+    for (const e of W.enemies) {
+      for (const f of [-1, 1]) {
+        for (const key of ['airstrike', 'replyall']) if (this.has(W, key)) for (let o = -120; o <= 120; o += 30) {
+          const p = this.plan(key, f, 0, { target: { x: e.x + o, y: e.y - 9 } }); p.score = this.outcome(W, p); if (p.score > 0) yield p;
+          if (W.b.work > this.BUDGET) yield null;
+        }
+      }
+      if (this.has(W, 'monolith')) for (const o of [0, -14, 14]) { const p = this.plan('monolith', e.x < W.me.x ? -1 : 1, 0, { target: { x: e.x + o, y: e.y - 40 } }); p.score = this.outcome(W, p); yield p; }
+      if (this.has(W, 'autodeploy')) for (const [ox, oy] of [[0, -9], [0, -30], [-20, -12], [20, -12]]) { const p = this.plan('autodeploy', e.x < W.me.x ? -1 : 1, 0, { target: { x: e.x + ox, y: e.y + oy } }); p.score = this.outcome(W, p); yield p; }
+      if (W.b.work > this.BUDGET) yield null;
+    }
+  },
+
+  // ducks: let a silent duck run / fly ahead and see where it gets
+  *ducks(W) {
+    const me = W.me, bang = (x, y, r, dmg, knock) => this.value(W, [{ x, y, r, dmg, knock }]);
+    if (this.has(W, 'duck')) for (const f of [-1, 1]) {
+      let sum = 0, top = 0;
+      for (let run = 0; run < 3; run++) {   // she hops as she likes, so try it a few times
+        const k = new Duck(null, me.x + f * 8, me.y, f); k.sim = true; let best = 0;
+        while (!k.dead) { k.update(W.t, null); W.b.work += 20; if (k.life < 470 && k.life % 4 === 0 && !k.dead && W.enemies.some(e => Math.hypot(e.x - k.x, e.y - k.y) < 66)) best = Math.max(best, bang(k.x, k.y - 5, 60, 60, 8)); }
+        sum += best || (k.life <= 0 ? Math.min(0, bang(k.x, k.y - 5, 60, 60, 8)) : 0); top = Math.max(top, best);
+      }
+      if (sum > 0) yield this.plan('duck', f, sum / 3 * 0.9, { expect: top });
+      if (W.b.work > this.BUDGET) yield null;
+    }
+    if (this.has(W, 'seniorduck')) for (const e of W.enemies) for (const over of [null, 60, 160, 300, 460]) for (const f of [-1, 1]) {
+      const goal = { x: e.x, y: e.y - 9 }, top = Math.min(e.y, me.y) - over;
+      const route = over === null ? [goal] : [{ x: me.x + (e.x - me.x) * 0.25, y: top }, { x: me.x + (e.x - me.x) * 0.8, y: top }, goal];
+      const k = new SeniorDuck(me.d, me.x + f * 8, me.y - 12, f); k.sim = true; k.leg = 0;
+      while (!k.dead) { k.update(W.t, this.pilot(k, route)); W.b.work += 25; }
+      if (k.boomed) { const s = bang(k.x, k.y, 64, 65, 9); if (s > 0) yield this.plan('seniorduck', f, s * 0.95, { route }); }
+      if (W.b.work > this.BUDGET) yield null;
+    }
+  },
+  // steer a Senior Rubber Duck along the route
+  pilot(k, route) {
+    let p = route[k.leg || 0];
+    if ((k.leg || 0) < route.length - 1 && Math.hypot(p.x - k.x, p.y - k.y) < 75) { k.leg = (k.leg || 0) + 1; p = route[k.leg]; }
+    let diff = Math.atan2(p.y - k.y, p.x - k.x) - k.ang;
+    while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2;
+    return { left: diff < -0.04, right: diff > 0.04 };
+  },
+
+  // Cronjob: only useful where the bot can see somebody
+  *turret(W) {
+    const me = W.me, t = W.t;
+    if (this.has(W, 'cronjob')) for (const f of [-1, 1]) {
+      const x = me.x + f * 14, ox = me.x, oy = me.y; if (t.solid(x, me.y - 16)) continue;
+      me.x = x; me.y = me.y - 6; let n = 0;   // the bot looks from about 14 px above the ground
+      for (const e of W.enemies) { const dx = e.x - x, dy = e.y - 9 - (me.y - 8), d = Math.hypot(dx, dy); if (d < 520) { const c = this.ray(W, dx < 0 ? -1 : 1, Math.atan2(dy, Math.abs(dx)), 530); if (c && c.unit === e) n++; } }
+      me.x = ox; me.y = oy;
+      if (n) yield this.plan('cronjob', f, 30 + n * 10, { flee: -f });
+    }
+  },
+
+  // sacrifice, quake, HR, applause
+  *special(W) {
+    const me = W.me, G = W.G, t = W.t;
+    if (this.has(W, 'refactoring')) for (const f of [-1, 1]) for (let deg = -80; deg <= 80; deg += 8) {
+      const aim = deg * Math.PI / 180, dx = Math.cos(aim) * f, dy = Math.sin(aim), hits = []; let x = me.x, y = me.y;
+      for (let k = 0; k < 55; k++) {
+        x += dx * 6; y += dy * 6;
+        for (const u of W.units) if (!u.self && !hits.some(h => h.u === u) && PHYSICS.pointInDev(u, x, y - 9, 6)) hits.push({ u, dmg: 25, vx: dx * 6, vy: dy * 6 - 2 });
+        if (x < -40 || x > t.w + 40 || y < -200 || y > t.devnullY) break;
+      }
+      if (y <= t.devnullY) hits.push({ x, y: y - 9, r: 55, dmg: 55, knock: 8 });
+      const real = me.nerves; me.nerves = 0.01; me.x += 9999; const s = this.value(W, hits); me.x -= 9999; me.nerves = real;   // we are gone before the blast
+      const last = !W.mates && !W.enemies.every(e => hits.some(h => h.u === e && e.nerves <= 25)) ? 300 : 0;
+      if (s > 0) yield this.plan('refactoring', f, s - real * 0.9 - 35 - last, { aim });
+    }
+    if (this.has(W, 'reorg')) {
+      let s = 0;
+      for (const u of W.units) {
+        let risk = 0.08; for (const vx of [-1.6, 1.6]) for (const k of [1, 2]) if (this.knocked(W, { x: u.x + Math.sign(vx) * k * 22, y: u.y - 6 }, vx, -1.5).off) risk += 0.17;
+        if (W.mines.some(m => Math.hypot(m.x - u.x, m.y - u.y) < 75)) risk += 0.2;
+        s += risk * (Math.min(u.nerves, 60) + 40) * (u.own ? -1.3 : 1);
+      }
+      yield this.plan('reorg', 1, s);
+    }
+    if (this.has(W, 'pip') && !G.deadline) for (const e of W.enemies) if (!e.d.pip) yield this.plan('pip', e.x < me.x ? -1 : 1, Math.floor(e.nerves / 2) * 0.7, { target: { x: e.x, y: e.y - 9 } });
+    if (this.has(W, 'applaus')) {
+      let s = 0; for (const u of W.units) if (u.own) s += u.nerves <= 30 ? 12 : 6; if (me.d.poison) s += 8;
+      yield this.plan('applaus', 1, s);
+    }
+  },
+
+  // repeating the same weapon gets boring; scarce ammo is saved for a shot that is worth it
+  taste(W, p) {
+    const used = W.b.tm.aiUsed; let f = 1;
+    for (let i = 0; i < Math.min(4, used.length); i++) if (used[used.length - 1 - i] === p.key) f *= [0.72, 0.8, 0.86, 0.9][i];
+    if (p.key === 'rmrf' && p.score < 80) f *= 0.6;
+    return p.score * f;
+  },
+
+  // incremental search (generator): fills b.plan and, if another place is better, b.move
+  *search(G, b) {
+    const L = b.L, W = this.world(G, b), groups = {};
+    b.plan = null; b.move = null;
+    if (!W.me || !W.enemies.length) return;
+    const add = p => { if (p) (groups[p.key] = groups[p.key] || []).push(p); };
+    const rest = function* (gen) { for (const p of gen) { add(p); if (!p || b.work > AI.BUDGET) { b.work = 0; yield; } } };
+    yield* rest(this.closeCombat(W)); yield* rest(this.lineOfSight(W)); yield* rest(this.turret(W)); yield* rest(this.special(W));
+    yield* rest(this.ducks(W)); yield* rest(this.fromAbove(W));
+    yield* rest(this.thrown(W, this.THROWN, L.angleStep, L.powerStep, L.refine));
+
+    // one champion per weapon, judged by what it does with a shaky hand
+    let best = null;
+    for (const key in groups) {
+      const list = groups[key].sort((a, c) => c.score - a.score), w = WEAPONS[key];
+      let champ = list[0];
+      if (champ.score > 0 && (w.mode === 'charge' || w.mode === 'target' && key !== 'pip' || key === 'hotfix' || key === 'spammail' || key === 'burnoutball')) {
+        champ = null;
+        for (const p of list.slice(0, 5)) { if (p.near === undefined || p.near < 130) p.score = this.expected(W, p); if (!champ || p.score > champ.score) champ = p; if (b.work > this.BUDGET) { b.work = 0; yield; } }
+      }
+      champ.worth = this.taste(W, champ) * (1 - Math.random() * L.mood);
+      if (champ.score > 0 && (!best || champ.worth > best.worth)) best = champ;
+    }
+    b.plan = best;
+
+    // not convincing? look at the places we can walk or fly to
+    const good = L === AI_LEVELS.intern ? 20 : 48, now = best ? best.worth : 0;
+    if (now >= good || G.timer < 9 * CONFIG.TICK_HZ) return;
+    let move = null, near = null;   // near = the reachable place closest to an enemy
+    const gap = (x, y) => Math.min(...W.enemies.map(e => Math.hypot(e.x - x, e.y - y)));
+    const time = clamp(G.timer - 8 * CONFIG.TICK_HZ, 0, 420);
+    const consider = (kind, x, y, s, o) => { if (s > now * 1.15 + 6 && (!move || s > move.score)) move = { kind, x, y, score: s, ...o }; };
+    if (b.walks < L.walks) for (const dir of [-1, 1]) {
+      const spots = []; let last = W.me.x; const met = new Set();
+      this.walk(W, dir, time, g => {
+        const e = W.enemies.find(u => !met.has(u) && Math.abs(u.x - g.x) < 13 && Math.abs(u.y - g.y) < 14);
+        const c = G.props.find(p => p instanceof Crate && p.grounded && !met.has(p) && p.touches(g));
+        if (e || c || Math.abs(g.x - last) >= 38) { if (e) met.add(e); if (c) met.add(c); last = g.x; spots.push({ x: g.x, y: g.y, crate: !!c }); }
+      });
+      for (const s of spots) {
+        const q = gap(s.x, s.y); if (!near || q < near.q) near = { kind: 'walk', x: s.x, y: s.y, dir, score: 0, q };
+        const v = yield* this.glance(G, b, s.x, s.y);
+        consider('walk', s.x, s.y, v * 0.92 + (s.crate ? 16 : 0), { dir });
+        if (b.work > this.BUDGET) { b.work = 0; yield; }
+      }
+    }
+    if (!b.jets && (!move || move.score < 40) && this.has(W, 'kaffee')) for (const s of this.landingSpots(W, 8, 480)) {
+      const v = yield* this.glance(G, b, s.x, s.y);
+      if (v > now * 1.3 + 15 && (!move || v * 0.85 > move.score) && this.jetFlight(W, s)) consider('jet', s.x, s.y, v * 0.85);
+      b.work = 0; yield;
+    }
+    b.move = move;
+    if (move || now >= 12) return;
+    if (now < 7 && near && near.q > 25 && near.q < gap(W.me.x, W.me.y) - 40) { b.move = near; return; }   // nothing to hit: get closer, then look again
+
+    // nothing works from here: change the place for the next turn, or make the best of it
+    const drowning = G.deadline && W.t.devnullY - W.me.y < 90;
+    if (this.has(W, 'homeoffice')) {
+      let to = null;
+      for (const s of this.landingSpots(W, 12, 3000)) {
+        const v = (yield* this.glance(G, b, s.x, s.y)) + (drowning ? (W.t.devnullY - s.y) * 0.2 : 0); if (!to || v > to.v) to = { v, s };
+        b.work = 0; yield;
+      }
+      if (to && (to.v > 25 || drowning)) { b.plan = this.plan('homeoffice', b.dev.facing, 12, { target: { x: to.s.x, y: to.s.y - 11 } }); return; }
+    }
+    if (this.has(W, 'rollback') && (drowning || now <= 0)) { b.plan = this.plan('rollback', b.dev.facing, 10); return; }
+    if (this.has(W, 'kameraaus') && !b.tm.invisible && now < 6) { b.plan = this.plan('kameraaus', b.dev.facing, 9); return; }
+    if (this.has(W, 'grep') && now < 6) {   // dig a tunnel towards the nearest enemy
+      const e = W.enemies.reduce((a, c) => Math.hypot(a.x - W.me.x, a.y - W.me.y) < Math.hypot(c.x - W.me.x, c.y - W.me.y) ? a : c), f = e.x < W.me.x ? -1 : 1;
+      if ((W.t.solid(W.me.x + f * 14, W.me.y - 9) || W.t.solid(W.me.x + f * 30, W.me.y - 9)) && this.tunnelSafe(W, f)) { b.plan = this.plan('grep', f, 8); return; }
+    }
+    if (this.has(W, 'headhunter') && now < 6) b.plan = this.plan('headhunter', b.dev.facing, 7, { flee: -b.dev.facing });
+  },
+  // quick look: how good could a turn from (x, y) be?
+  *glance(G, b, x, y) {
+    const W = this.world(G, b, x, y); let s = 0;
+    for (const gen of [this.closeCombat(W), this.lineOfSight(W), this.turret(W), this.thrown(W, ['gitpush'], 9, 0.13, 0)]) for (const p of gen) {
+      if (p) s = Math.max(s, this.taste(W, p) * (p.key === 'gitpush' && b.L !== AI_LEVELS.staff ? 0.75 : 1));
+      if (b.work > this.BUDGET) { b.work = 0; yield; }
+    }
+    return s;
+  },
+  // free, safe places around the enemies
+  landingSpots(W, n, range) {
+    const t = W.t, out = [];
+    for (let k = 0; k < 120 && out.length < n; k++) {
+      const e = pick(W.enemies), x = Math.round(e.x + (Math.random() < 0.5 ? -1 : 1) * (100 + Math.random() * 240));
+      if (x < 20 || x > t.w - 20 || Math.abs(x - W.me.x) > range) continue;
+      const ss = t.surfacesAt(x, 36).filter(y => y < t.devnullY - 60 && !PHYSICS.bodyHits(t, x, y) && !PHYSICS.bodyHits(t, x, y - 6)); if (!ss.length) continue;
+      const y = pick(ss);
+      if (W.units.some(u => Math.hypot(u.x - x, u.y - y) < 40) || W.mines.some(m => Math.hypot(m.x - x, m.y - y) < 60) || out.some(s => Math.abs(s.x - x) < 30)) continue;
+      out.push({ x, y });
+    }
+    return out;
+  },
+  // Kaffee-Boost: climb, cross, descend gently; same decisions for simulation and reality
+  jetPilot(d, to) {
+    const dx = to.x - d.x, far = Math.abs(dx) > 14 + Math.abs(d.vx) * 9, alt = Math.min(to.y - 45, to.y0 - 30);
+    const brake = !far && Math.abs(d.vx) > 0.4;
+    return { left: far ? dx < 0 && d.vx > -2.6 : brake && d.vx > 0, right: far ? dx > 0 && d.vx < 2.6 : brake && d.vx < 0, up: far ? d.y > alt ? d.vy > -2.8 : d.vy > 1 : d.vy > 2.2 };
+  },
+  jetFlight(W, s) {
+    const g = this.ghost(W.me.d, W.me.x, W.me.y), to = { ...s, y0: W.me.y };
+    g.jet = { fuel: 420 }; g.launch(0, -1.5, 'jet');
+    for (let k = 0; k < 700; k++) {
+      if (g.jet) g.jetControl(this.jetPilot(g, to));
+      g.airStep(W.t); W.b.work += 40;
+      if (g.y > W.t.devnullY - 10) return false;
+      if (g.grounded) return !g.pain && Math.hypot(g.x - s.x, g.y - s.y) < 45;
+    }
+    return false;
+  },
+
+  /* ---------- acting ---------- */
   controls(G, tm) {
     const b = this.brain, ctl = { left: false, right: false, up: false, down: false, leftP: false, rightP: false, upP: false, downP: false,
       jump: false, flip: false, fireDown: false, firePressed: false, fuse: null, menu: false, screenClick: null, click: null };
     if (!b || b.tm !== tm || G.active !== b.dev) return ctl;
-    const d = b.dev, L = b.L;
+    const d = b.dev, L = b.L, t = G.terrain;
+    if (G.state === 'flight') { this.steerDuck(G, b, ctl); return ctl; }
+    if (G.state === 'retreat') {   // run away from our own charge
+      if (b.plan && b.plan.flee && !b.fled) { const s = this.step(t, d, b.plan.flee, b.run = b.run || {}); if (s.stop) b.fled = true; else if (s.go) { if (b.plan.flee < 0) ctl.left = true; else ctl.right = true; ctl.jump = !!s.jump; } }
+      return ctl;
+    }
     if (G.state !== 'turn') return ctl;
+    const use = key => { tm.weapon = key; if (!G.canFire(WEAPONS[key])) return false; ctl.firePressed = true; return true; };
     switch (b.phase) {
       case 'think': {
-        if (!b.search) b.search = this.search(G, b);
-        const done = b.search.next().done;
-        if (--b.wait > 0 || !done) break;
-        b.search = null;
-        const p = b.plan;
-        if ((!p || p.score < 12) && L.move && b.tries < 2 && d.grounded) {
-          // reposition towards the nearest enemy, then think again
-          const e = G.devs.filter(o => !o.dead && o.teamKey !== d.teamKey && !G.hidden(o)).sort((a1, a2) => Math.abs(a1.x - d.x) - Math.abs(a2.x - d.x))[0];
-          b.walkDir = e ? Math.sign(e.x - d.x) || 1 : d.facing; b.walkTicks = 100; b.tries++; b.phase = 'walk'; b.plan = null;
-          break;
+        if (b.wait > 0) b.wait--;
+        // free of charge: take someone else's credits first
+        if (!b.tools && b.wait < 20 && d.grounded) {
+          b.tools = 1;
+          if (L.weapons.includes('creditklauen') && G.ammoOf(tm, WEAPONS.creditklauen) > 0 && G.teams.some(o => o !== tm && o.alive && Object.entries(o.ammo).some(([k, n]) => n > 0 && n !== Infinity && k !== 'creditklauen'))) { use('creditklauen'); break; }
         }
-        if (!p || (p.score <= 0 && L !== AI_LEVELS.intern)) { b.phase = 'skip'; break; }
+        if (!d.grounded) { if (++b.blocked > 400) b.phase = 'skip'; break; }
+        if (!b.search && !b.thought) b.search = this.search(G, b);
+        if (b.search) { b.work = 0; if (b.search.next().done) { b.search = null; b.thought = true; } }
+        if (b.wait > 0 || b.search && G.timer > 3 * CONFIG.TICK_HZ) break;
+        b.search = null; b.thought = false; b.blocked = 0;
+        if (b.move) { b.phase = b.move.kind; b.moveTicks = 0; b.run = {}; b.move.y0 = d.y; if (b.move.kind === 'walk') b.walks++; else b.jets++; break; }
+        const p = b.plan;
+        if (!p) { b.phase = 'skip'; break; }
         // noise: the less senior, the sloppier
-        p.aim = clamp(p.aim + (Math.random() * 2 - 1) * L.angleNoise, -Math.PI / 2, Math.PI / 2);
-        p.power = clamp(p.power + (Math.random() * 2 - 1) * L.powerNoise, 0.1, 1);
-        if (tm.key === 'ai' && Math.random() < 0.15) {   // KI-Agenten halluzinieren gelegentlich
+        const slip = Math.random() < L.slip ? 2.5 : 1, shaky = () => (Math.random() * 2 - 1) * slip,   // now and then a real blunder
+          w = WEAPONS[p.key];
+        if (w.aim) p.aim = clamp(p.aim + shaky() * L.angleNoise * (w.mode === 'instant' ? 0.6 : 1), -Math.PI / 2, Math.PI / 2);
+        p.power = clamp(p.power + shaky() * L.powerNoise, 0.1, 1);
+        if (p.route) { const g = p.route[p.route.length - 1]; p.route = [...p.route.slice(0, -1), { x: g.x + shaky() * L.targetNoise * 1.3, y: g.y + shaky() * L.targetNoise * 0.7 }]; }
+        if (p.target && !['homeoffice', 'pip'].includes(p.key)) p.target = { x: p.target.x + shaky() * L.targetNoise, y: p.target.y };
+        if (tm.key === 'ai' && w.aim && Math.random() < 0.15) {   // KI-Agenten halluzinieren gelegentlich
           p.aim = (Math.random() * 2 - 1) * 1.2; p.facing = Math.random() < 0.5 ? -1 : 1;
           d.say(pick(QUIPS.hallucinate), 120);
         }
@@ -3056,30 +3476,33 @@ const AI = {
         break;
       }
       case 'walk': {
+        const m = b.move, there = (d.x - m.x) * m.dir >= 0;
         if (d.grounded) {
-          const before = d.x;
-          if (b.walkDir < 0) ctl.left = true; else ctl.right = true;
-          b.stuck = (b.lastX === before) ? (b.stuck || 0) + 1 : 0; b.lastX = before;
-          if (b.stuck > 10) { ctl.jump = true; b.stuck = 0; }
-          // don't walk into /dev/null
-          const ahead = Math.round(d.x + b.walkDir * 14);
-          let ground = false; for (let yy = d.y; yy < d.y + 60; yy++) if (G.terrain.solid(ahead, yy)) { ground = true; break; }
-          if (!ground) b.walkTicks = 0;
+          const s = there || ++b.moveTicks > 480 ? { stop: true } : this.step(t, d, m.dir, b.run);
+          if (s.stop) { b.phase = 'think'; b.wait = 12; break; }
+          if (m.dir < 0) ctl.left = true; else ctl.right = true;
+          ctl.jump = !!s.jump;
         }
-        if (--b.walkTicks <= 0 && d.grounded) { b.phase = 'think'; b.wait = 20; }
+        break;
+      }
+      case 'jet': {
+        if (!d.jet && !b.airborne) { if (use('kaffee')) b.airborne = true; else b.phase = 'think'; break; }
+        if (d.jet && !d.grounded) Object.assign(ctl, this.jetPilot(d, b.move));
+        else if (d.jet) ctl.firePressed = true;   // landed: switch it off
+        else if (d.grounded) { b.phase = 'think'; b.wait = 12; }
         break;
       }
       case 'face': {
         const p = b.plan;
-        if (d.facing !== p.facing) { if (p.facing < 0) ctl.left = true; else ctl.right = true; break; }
-        b.phase = 'aim';
+        if (d.facing !== p.facing && d.grounded) { if (p.facing < 0) ctl.left = true; else ctl.right = true; if (++b.blocked > 240) b.phase = 'skip'; break; }
+        b.phase = 'aim'; b.blocked = 0;
         break;
       }
       case 'aim': {
         const p = b.plan, w = WEAPONS[p.key];
         if (w.aim) {
           const diff = p.aim - d.aim;
-          if (Math.abs(diff) > CONFIG.AIM_SPEED) { if (diff < 0) ctl.up = true; else ctl.down = true; break; }
+          if (Math.abs(diff) > CONFIG.AIM_SPEED) { if (!G.canFire(w)) { if (++b.blocked > 240) b.phase = G.shotsFired ? 'done' : 'skip'; } else if (diff < 0) ctl.up = true; else ctl.down = true; break; }
           d.aim = p.aim;
         }
         b.phase = 'fire'; b.firing = false;
@@ -3089,6 +3512,7 @@ const AI = {
         const p = b.plan, w = WEAPONS[p.key];
         // not ready yet (still sliding or in the air): wait instead of wasting the key press
         if (!b.firing && !G.canFire(w)) { if (++b.blocked > 240) b.phase = G.shotsFired ? 'done' : 'skip'; break; }
+        if (!b.noted) { b.noted = true; tm.aiUsed.push(p.key); if (tm.aiUsed.length > 6) tm.aiUsed.shift(); }
         if (w.mode === 'charge') {
           if (!b.firing) { ctl.firePressed = true; ctl.fireDown = true; b.firing = true; }
           else if (G.power < p.power - 0.005) ctl.fireDown = true;
@@ -3096,8 +3520,17 @@ const AI = {
         } else if (w.mode === 'target') { ctl.click = p.target; b.phase = 'done'; }
         else {
           ctl.firePressed = true;
-          if (G.shotsFired + 1 >= (w.shots || 1)) b.phase = 'done'; else { b.phase = 'aim'; }
+          if (w.utility) b.phase = 'skip';   // Kamera aus: vanish, then pass the turn without breaking cover
+          else if (G.shotsFired + 1 >= (w.shots || 1)) b.phase = 'done'; else { b.phase = 'reaim'; b.blocked = 0; }
         }
+        break;
+      }
+      case 'reaim': {   // second Hotfix barrel: the first hit moved the target, look again
+        if (++b.blocked < 25 || b.blocked < 150 && G.devs.some(o => !o.dead && !o.grounded)) break;
+        const W = this.world(G, b); let best = null;
+        if (W.me) for (const p of this.lineOfSight(W)) if (p.key === b.plan.key && (!best || p.score > best.score)) best = p;
+        if (best) { best.aim = clamp(best.aim + (Math.random() * 2 - 1) * L.angleNoise * 0.6, -Math.PI / 2, Math.PI / 2); b.plan = best; }
+        b.phase = 'face'; b.blocked = 0;
         break;
       }
       case 'skip':
@@ -3109,6 +3542,17 @@ const AI = {
         break;
     }
     return ctl;
+  },
+  // ducks are steered / set off by the same controls as a player's
+  steerDuck(G, b, ctl) {
+    const p = b.plan; if (!p) return;
+    const k = G.effects.find(e => !e.dead && e.owner === b.dev && (e instanceof Duck || e instanceof SeniorDuck)); if (!k) return;
+    if (k instanceof SeniorDuck) { if (p.route) Object.assign(ctl, this.pilot(k, p.route)); return; }
+    if (k.life >= 470) return;
+    const W = this.world(G, b); if (!W.me) return;
+    const now = this.value(W, [{ x: k.x, y: k.y - 5, r: 60, dmg: 60, knock: 8 }]);
+    b.duckMax = Math.max(b.duckMax || 0, now);
+    if (now > 0 && (now >= (p.expect || 40) * 0.9 || now > 12 && now < b.duckMax * 0.92)) ctl.firePressed = true;
   },
 };
 
