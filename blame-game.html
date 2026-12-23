@@ -3,9 +3,16 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 1.9.2
+  VERSION: 1.9.3
 
   CHANGELOG
+  1.9.3 – Keine Säulen-Blockaden mehr in der Weltgenerierung:
+    - Tech-Debt-Höhle: Säulen von der Decke bis zum Boden haben jetzt unten immer einen Durchgang
+    - Alle Kartenformen: nach dem Erzeugen wird geprüft, ob man ohne Graben von links nach rechts kommt
+      (Karriereleiter: von oben nach unten); falls nicht, wird die dünnste Stelle geöffnet
+    - LAN-Kabel-Rennen: Start und alle 7 Checkpoints liegen immer im erreichbaren Bereich und sind
+      pro Seed immer gleich (vorher zufällig, die Bestzeit pro Seed war nicht vergleichbar)
+    - Allen antworten: ein Klick weit über die Karte machte alle Positionen ungültig, das Match war kaputt
   1.9.2 – Bugfix-Runde (automatisiert durchgetestet: KI-Partien, alle Waffen, Modi, Missionen, Menüs):
     - Schießstand: nach dem ersten Schuss blieb der Rückzug für immer stehen, kein zweiter Schuss möglich
     - Schießstand: Absturz, wenn der eigene Dev starb (Selbsttreffer, Refactoring, Kündigung); er steht jetzt wieder auf
@@ -190,7 +197,7 @@
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '1.9.2';
+const VERSION = '1.9.3';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -353,18 +360,24 @@ const MODES = {
     name: 'LAN-Kabel-Rennen',
     setup(G) {
       const t = G.terrain, me = G.teams[0].devs[0], cps = [], N = 7;
+      const rnd = mulberry32(G.seed ^ 0xCAB1E), open = t.openArea();   // same course for the same seed, only in reachable places
       // start on the far left
-      for (let x = Math.round(t.w * 0.07); x < t.w * 0.2; x += 6) { const ss = t.surfacesAt(x, 40).filter(y => y < t.devnullY - 40); if (ss.length) { me.x = x; me.y = ss[ss.length - 1]; break; } }
+      for (let x = Math.round(t.w * 0.07); x < t.w * 0.3; x += 6) {
+        const ss = t.surfacesAt(x, 40).filter(y => y < t.devnullY - 40 && open(x, y - 26) && !PHYSICS.bodyHits(t, x, y));
+        if (ss.length) { me.x = x; me.y = ss[ss.length - 1]; break; }
+      }
       me.grounded = true; me.facing = 1;
       for (let i = 0; i < N; i++) {
         const base = t.w * (0.18 + 0.72 * i / (N - 1));
-        for (let k = 0; k < 40; k++) {
-          const x = Math.round(base + (k ? (Math.random() - 0.5) * 120 : 0)), ss = t.surfacesAt(x, 120).filter(y => y < t.devnullY - 40);
+        let cp = null;
+        for (let k = 0; k < 60 && !cp; k++) {
+          const x = Math.round(base + (k ? (rnd() - 0.5) * 120 : 0)), ss = t.surfacesAt(x, 80).filter(y => y < t.devnullY - 40);
           if (!ss.length) continue;
-          const y = pick(ss) - 60 - Math.random() * 50;
-          let ok = true; for (let a = 0; a < 8 && ok; a++) if (t.solid(x + Math.cos(a) * 18, y + Math.sin(a) * 18)) ok = false;
-          if (ok) { cps.push({ x, y }); break; }
+          const y = pick(ss, rnd) - 60 - rnd() * 50;
+          if (open(x, y)) cp = { x, y };
         }
+        for (let y = t.devnullY - 60; y > 0 && !cp; y -= 8) if (open(base, y)) cp = { x: Math.round(base), y };   // the open way always crosses this column
+        if (cp) cps.push(cp);
       }
       G.teams[0].weapon = 'lankabel';
       const best = (Storage.load().raceBest || {})[G.seed] || null;
@@ -1182,12 +1195,12 @@ class Terrain {
         for (const l of lights) { const u = Math.abs(x - l.c) / l.hw; if (u < 1) y = lerp(-1, y, smoothstep(0.55, 1, u)); }
         ceil[x] = Math.min(y, surf[x] - 90);
       }
-      // a few pillars from floor to ceiling
+      // a few pillars from the ceiling down, each with a doorway at floor level (never a wall from edge to edge)
       for (let i = 0, k = 2 + Math.floor(rnd() * 2); i < k; i++) {
-        const c = w * (0.15 + rnd() * 0.7), pw = 22 + rnd() * 26;
+        const c = w * (0.15 + rnd() * 0.7), pw = 22 + rnd() * 26, door = 66 + hash2(i, 0, s + 47) * 40;
         for (let x = Math.max(0, c - pw * 2 | 0); x < Math.min(w, c + pw * 2); x++) {
           const u = Math.abs(x - c) / pw;
-          if (u < 2 && ceil[x] > 0) ceil[x] = Math.max(ceil[x], surf[x] - (surf[x] - ceil[x]) * clamp((u - 0.6) / 1.4, 0, 1) ** 0.7);
+          if (u < 2 && ceil[x] > 0) ceil[x] = Math.max(ceil[x], Math.min(surf[x] - door, surf[x] - (surf[x] - ceil[x]) * clamp((u - 0.6) / 1.4, 0, 1) ** 0.7));
         }
       }
     }
@@ -1296,12 +1309,73 @@ class Terrain {
       if (ceil) { const lo = Math.max(ceil[cx], 0) + 70, hi = surf[cx] - 70; if (hi - lo < 40) continue; cy = (lo + rnd() * (hi - lo)) | 0; }
       blob(cx, cy, rx, ry, i);
     }
+    this.openPassage();
     // 4) paint (+ shading and surface details)
     this.paintAll(theme);
     this.details(theme, s);
     // 5) decoration stamps (destructible) – Deprecated Farm easter egg
     this.decorate(rnd, theme);
+    this.openPassage();   // furniture may have closed a narrow spot again
     this.ctx.putImageData(this.img, 0, 0);
+  }
+
+  /* ---- passages: coarse grid of 8 px cells, 1 = a dev with some elbow room (20 px each way) does not fit ---- */
+  passGrid() {
+    const S = 8, { w, h, mask } = this, gw = w / S | 0, gh = Math.min(h, this.devnullY - 24) / S | 0;
+    const raw = new Uint8Array(gw * gh), blocked = new Uint8Array(gw * gh);
+    for (let y = 0; y < gh * S; y++) for (let x = 0, row = (y >> 3) * gw; x < gw * S; x++) if (mask[y * w + x]) raw[row + (x >> 3)] = 1;
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+      if (!raw[y * gw + x]) continue;
+      for (let yy = Math.max(0, y - 2); yy <= Math.min(gh - 1, y + 2); yy++) for (let xx = Math.max(0, x - 2); xx <= Math.min(gw - 1, x + 2); xx++) blocked[yy * gw + xx] = 1;
+    }
+    return { S, gw, gh, blocked };
+  }
+
+  // cheapest way from the left to the right edge (tall shaft: top to bottom); digging costs 40x as much as open air.
+  // Whatever still blocks that way is removed, so no pillar or slab ever closes off the map.
+  openPassage() {
+    const { S, gw, gh, blocked } = this.passGrid(), { w, h, mask, px } = this, n = gw * gh, DIG = 40;
+    const tall = this.world.layout === 'vertical' && !this.world.fort;
+    const cost = i => blocked[i] ? DIG : 1, dist = new Int32Array(n).fill(1e9), prev = new Int32Array(n).fill(-1);
+    const buckets = Array.from({ length: DIG + 1 }, () => []);   // Dial's algorithm: ring of buckets by distance
+    let pending = 0, end = -1;
+    const relax = (i, d, from) => { if (d < dist[i]) { dist[i] = d; prev[i] = from; buckets[d % (DIG + 1)].push(i); pending++; } };
+    for (let k = 0; k < (tall ? gw : gh); k++) { const i = tall ? k : k * gw; relax(i, cost(i), -1); }
+    for (let d = 0; pending && end < 0; d++) {
+      const b = buckets[d % (DIG + 1)];
+      while (b.length) {
+        const i = b.pop(); pending--;
+        if (dist[i] !== d) continue;
+        const x = i % gw, y = i / gw | 0;
+        if (tall ? y === gh - 1 : x === gw - 1) { end = i; break; }
+        if (x > 0) relax(i - 1, d + cost(i - 1), i);
+        if (x < gw - 1) relax(i + 1, d + cost(i + 1), i);
+        if (y > 0) relax(i - gw, d + cost(i - gw), i);
+        if (y < gh - 1) relax(i + gw, d + cost(i + gw), i);
+      }
+    }
+    const R = 32;
+    for (let i = end; i >= 0; i = prev[i]) {
+      if (!blocked[i]) continue;
+      const cx = (i % gw) * S + 4, cy = (i / gw | 0) * S + 4;
+      for (let y = Math.max(0, cy - R); y <= Math.min(h - 1, cy + R); y++) for (let x = Math.max(0, cx - R); x <= Math.min(w - 1, cx + R); x++)
+        if ((x - cx) ** 2 + (y - cy) ** 2 <= R * R) { mask[y * w + x] = 0; px[y * w + x] = 0; }
+    }
+  }
+
+  // everything that can be reached from the left edge without digging, as a test (x, y) -> bool
+  openArea() {
+    const { S, gw, gh, blocked } = this.passGrid(), seen = new Uint8Array(gw * gh), q = [];
+    const add = i => { if (!blocked[i] && !seen[i]) { seen[i] = 1; q.push(i); } };
+    for (let y = 0; y < gh; y++) add(y * gw);
+    while (q.length) {
+      const i = q.pop(), x = i % gw;
+      if (x > 0) add(i - 1);
+      if (x < gw - 1) add(i + 1);
+      if (i >= gw) add(i - gw);
+      if (i < (gh - 1) * gw) add(i + gw);
+    }
+    return (x, y) => { const gx = x / S | 0, gy = y / S | 0; return x >= 0 && y >= 0 && gx < gw && gy < gh && seen[gy * gw + gx] === 1; };
   }
 
   paintAll(theme) {
@@ -2510,7 +2584,7 @@ const WEAPONS = {
     mode: 'target', ammo: 1, crate: true,
     fire(dev, { target }) {
       const dir = dev.facing;
-      const fall = (-2 + Math.sqrt(4 + 2 * CONFIG.GRAVITY * (target.y + 80))) / CONFIG.GRAVITY;   // ticks until the mails reach the target height
+      const fall = (-2 + Math.sqrt(4 + 2 * CONFIG.GRAVITY * Math.max(0, target.y + 80))) / CONFIG.GRAVITY;   // ticks until the mails reach the target height
       for (let i = 0; i < 4; i++) GAME.addProjectile(new Projectile(SUB.mail, dev, target.x - dir * 3 * fall + (i - 1.5) * 30, -80, dir * 3, 2, { hitDevs: true }));
       GAME.floater(dev.x, dev.y - 40, 'RE: RE: RE: AW: Wichtig!!', '#c8f0a8', 13); AUDIO.whistle();
     },
