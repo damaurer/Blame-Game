@@ -3,9 +3,15 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 1.11.0
+  VERSION: 1.12.0
 
   CHANGELOG
+  1.12.0 – Keine Deadline und kein Rundenlimit mehr:
+    - Eine Partie läuft, bis nur noch ein Team übrig ist: Die Nerven fallen nicht mehr auf 1, /dev/null steigt nicht mehr
+    - Damit Partien trotzdem enden: Fällt 3 Runden lang kein Schaden, sprengt sich die KI den Weg frei oder zieht
+      per Homeoffice näher an den Gegner (ab 5 Runden bekommt sie dafür eins geschenkt)
+    - Mission "Code Freeze" endet nicht mehr nach Runde 6
+    - Schema-Felder "deadline nach" und "deadline-flut", Deadline-Anzeige und Deadline-Musik entfernt
   1.11.0 – Handy-Version überarbeitet:
     - Kamera zoomt zu Beginn jedes Zugs auf den Dev, der dran ist, und weiter raus, solange etwas fliegt
     - Zwei-Finger-Geste zoomt stufenlos bis zur ganzen Karte, ◎ holt die Kamera zurück
@@ -205,7 +211,7 @@
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '1.11.0';
+const VERSION = '1.12.0';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -228,8 +234,6 @@ const CONFIG = {
     devsPerTeam: 3,                  // 3–5
     turnTime: 45,                    // "Daily Standup" in seconds
     retreatTime: 3,                  // seconds after the shot
-    deadlineRound: 8,                // "Deadline" (sudden death) starts after this many rounds
-    deadlineRise: 28,                // px /dev/null rises per round during the Deadline
     ammo: 'standard',                // 'standard' | 'infinite' | 'crates'
     mines: 5, barrels: 4,            // Legacy-Code mines and Server-Racks on the map
     crateChance: 0.45,               // chance of a Jira-Ticket per turn
@@ -516,7 +520,7 @@ const SHOP = {
 const MISSIONS = [
   { key: 'onboarding', title: 'Erster Arbeitstag', reward: 40, brief: 'Gewinne gegen das QA-Team (KI Praktikant). Willkommen im Team!',
     make: () => ({ teams: ['backend', 'qa'], ai: { qa: 'intern' }, devsPerTeam: 3, world: { ...WORLDGEN.defaults(), layout: 'hills', size: 'small' } }) },
-  { key: 'codefreeze', title: 'Code Freeze', reward: 60, maxRound: 6, brief: 'Gewinne gegen Frontend (KI Senior), bevor Runde 7 beginnt. Danach ist Freeze.',
+  { key: 'codefreeze', title: 'Code Freeze', reward: 60, brief: 'Gewinne gegen Frontend (KI Senior). Der Freeze ist verschoben, du hast so viele Runden, wie du brauchst.',
     make: () => ({ teams: ['backend', 'frontend'], ai: { frontend: 'senior' }, devsPerTeam: 3, world: { ...WORLDGEN.defaults(), layout: 'canyon', size: 'small' } }) },
   { key: 'hotfixonly', title: 'Nur Hotfixes', reward: 60, brief: 'Nur Git Push, Hotfix und Anstupsen. Besiege DevOps und Management (beide Praktikanten).',
     make: () => ({ teams: ['backend', 'devops', 'management'], ai: { devops: 'intern', management: 'intern' }, devsPerTeam: 3, ammo: 'standard', crateChance: 0,
@@ -2186,7 +2190,7 @@ class Crate extends Prop {
     this.dead = true;
     const tm = GAME.teamOf(d);
     if (this.type === 'health') {
-      d.nerves = Math.min(d.nerves + 25, GAME.deadline ? 26 : 999);
+      d.nerves = Math.min(d.nerves + 25, 999);
       if (d.poison) { d.poison = false; GAME.floater(d.x, d.y - 56, 'Konflikt gelöst', '#9be564', 12); }
       GAME.floater(d.x, d.y - 40, 'Kaffeepause +25', '#e0b070'); d.say(pick(QUIPS.coffee));
     } else {
@@ -2772,7 +2776,7 @@ const WEAPONS = {
     name: 'Standup-Applaus', origin: 'Teamheilung', abbr: 'CLAP', color: '#7dffa8', desc: 'Das ganze Team bekommt Lob: alle eigenen Devs +15 Nerven.',
     mode: 'instant', aim: false, retreatNow: true, ammo: 1, crate: true, cratePool: true,
     fire(dev) {
-      for (const d of GAME.teamOf(dev).devs) if (!d.dead) { d.nerves = Math.min(d.nerves + 15, GAME.deadline ? 26 : 999); GAME.floater(d.x, d.y - 40, '+15 Lob', '#7dffa8', 12); }
+      for (const d of GAME.teamOf(dev).devs) if (!d.dead) { d.nerves = Math.min(d.nerves + 15, 999); GAME.floater(d.x, d.y - 40, '+15 Lob', '#7dffa8', 12); }
       if (dev.poison) dev.poison = false;
       dev.say('Danke an alle, war echt ein Teamerfolg!'); AUDIO.choir();
     },
@@ -2863,8 +2867,6 @@ const SONGS = {
   game:     { tempo: 112, chords: [[57, 60, 64], [57, 60, 64], [53, 57, 60], [55, 59, 62], [57, 60, 64], [57, 60, 64], [52, 55, 59], [52, 56, 59]],
               bass: 'x..x..x.x..x..x.', arp: '0120012001200120', kick: 'x...x...x...x...', hat: '..x...x...x...xx',
               lead: [76, 0, 74, 72, 0, 72, 69, 0, 72, 0, 74, 0, 76, 0, 0, 0] },
-  deadline: { tempo: 140, chords: [[57, 60, 64], [58, 62, 65], [57, 60, 64], [56, 59, 63]], bass: 'x.x.x.x.x.x.x.x.', arp: '0121012101210121', kick: 'x..xx..xx..xx..x', hat: 'xxxxxxxxxxxxxxxx',
-              lead: [81, 0, 80, 0, 81, 0, 76, 0, 77, 0, 76, 0, 74, 0, 72, 0] },
 };
 const midi = n => 440 * Math.pow(2, (n - 69) / 12);
 const MUSIC = {
@@ -3062,7 +3064,7 @@ const AI = {
       if (push > 1.5) { const k = this.knocked(W, u, kvx, kvy); off = k.off; dmg += k.fall; }
       const kill = off || dmg >= u.nerves, loss = off ? u.nerves : Math.min(dmg, u.nerves);
       let v = loss + (kill ? 45 : 0);
-      if (poison && !kill) v += Math.min(u.nerves - 1, 5 * clamp(W.G.match.deadlineRound - W.G.round + 1, 1, 5)) * 0.8;
+      if (poison && !kill) v += Math.min(u.nerves - 1, 25) * 0.8;
       if (!u.own) { s += v; if (kill) killed++; }
       else if (u.self) s -= v * 1.7 + (kill ? 50 : 0);
       else s -= v * 1.35;
@@ -3367,7 +3369,7 @@ const AI = {
       }
       yield this.plan('reorg', 1, s);
     }
-    if (this.has(W, 'pip') && !G.deadline) for (const e of W.enemies) if (!e.d.pip) yield this.plan('pip', e.x < me.x ? -1 : 1, Math.floor(e.nerves / 2) * 0.7, { target: { x: e.x, y: e.y - 9 } });
+    if (this.has(W, 'pip')) for (const e of W.enemies) if (!e.d.pip) yield this.plan('pip', e.x < me.x ? -1 : 1, Math.floor(e.nerves / 2) * 0.7, { target: { x: e.x, y: e.y - 9 } });
     if (this.has(W, 'applaus')) {
       let s = 0; for (const u of W.units) if (u.own) s += u.nerves <= 30 ? 12 : 6; if (me.d.poison) s += 8;
       yield this.plan('applaus', 1, s);
@@ -3386,6 +3388,9 @@ const AI = {
   *search(G, b) {
     const L = b.L, W = this.world(G, b), groups = {};
     b.plan = null; b.move = null;
+    // nobody got hurt for a few rounds: without a round limit the AI itself has to break the stalemate
+    const quiet = G.mode ? 0 : G.round - G.lastHurt;
+    if (W.me && !W.enemies.length && quiet >= 4) b.plan = this.plan('gitpush', Math.random() < 0.5 ? -1 : 1, 1, { aim: -0.4 - Math.random() * 0.7, power: 0.6 + Math.random() * 0.4 });   // all enemies hidden: a blind shot, which also ends our own "Kamera aus"
     if (!W.me || !W.enemies.length) return;
     const add = p => { if (p) (groups[p.key] = groups[p.key] || []).push(p); };
     const rest = function* (gen) { for (const p of gen) { add(p); if (!p || b.work > AI.BUDGET) { b.work = 0; yield; } } };
@@ -3437,23 +3442,46 @@ const AI = {
     if (move || now >= 12) return;
     if (now < 7 && near && near.q > 25 && near.q < gap(W.me.x, W.me.y) - 40) { b.move = near; return; }   // nothing to hit: get closer, then look again
 
+    if (quiet >= 3) { yield* this.breakStalemate(G, b, W, quiet); if (b.plan !== best) return; }
+
     // nothing works from here: change the place for the next turn, or make the best of it
-    const drowning = G.deadline && W.t.devnullY - W.me.y < 90;
     if (this.has(W, 'homeoffice')) {
       let to = null;
       for (const s of this.landingSpots(W, 12, 3000)) {
-        const v = (yield* this.glance(G, b, s.x, s.y)) + (drowning ? (W.t.devnullY - s.y) * 0.2 : 0); if (!to || v > to.v) to = { v, s };
+        const v = (yield* this.glance(G, b, s.x, s.y)); if (!to || v > to.v) to = { v, s };
         b.work = 0; yield;
       }
-      if (to && (to.v > 25 || drowning)) { b.plan = this.plan('homeoffice', b.dev.facing, 12, { target: { x: to.s.x, y: to.s.y - 11 } }); return; }
+      if (to && to.v > 25) { b.plan = this.plan('homeoffice', b.dev.facing, 12, { target: { x: to.s.x, y: to.s.y - 11 } }); return; }
     }
-    if (this.has(W, 'rollback') && (drowning || now <= 0)) { b.plan = this.plan('rollback', b.dev.facing, 10); return; }
+    if (this.has(W, 'rollback') && now <= 0) { b.plan = this.plan('rollback', b.dev.facing, 10); return; }
     if (this.has(W, 'kameraaus') && !b.tm.invisible && now < 6) { b.plan = this.plan('kameraaus', b.dev.facing, 9); return; }
     if (this.has(W, 'grep') && now < 6) {   // dig a tunnel towards the nearest enemy
       const e = W.enemies.reduce((a, c) => Math.hypot(a.x - W.me.x, a.y - W.me.y) < Math.hypot(c.x - W.me.x, c.y - W.me.y) ? a : c), f = e.x < W.me.x ? -1 : 1;
       if ((W.t.solid(W.me.x + f * 14, W.me.y - 9) || W.t.solid(W.me.x + f * 30, W.me.y - 9)) && this.tunnelSafe(W, f)) { b.plan = this.plan('grep', f, 8); return; }
     }
     if (this.has(W, 'headhunter') && now < 6) b.plan = this.plan('headhunter', b.dev.facing, 7, { flee: -b.dev.facing });
+  },
+  // stuck for rounds: move next to an enemy (from round 5 on with a free Homeoffice), or blast a way through the terrain
+  *breakStalemate(G, b, W, quiet) {
+    const dist = (x, y) => Math.min(...W.enemies.map(e => Math.hypot(e.x - x, e.y - 9 - y))), far = dist(W.me.x, W.me.y - 9);
+    if (quiet >= 5 && (far > 450 || Math.random() < 0.5)) {
+      let to = null;
+      for (const s of this.landingSpots(W, 8, W.t.w)) {
+        const v = yield* this.glance(G, b, s.x, s.y); if (!to || v > to.v) to = { v, s };
+        b.work = 0; yield;
+      }
+      if (to) {
+        if (G.ammoOf(b.tm, WEAPONS.homeoffice) <= 0) b.tm.ammo.homeoffice = 1;
+        b.plan = this.plan('homeoffice', b.dev.facing, 12, { target: { x: to.s.x, y: to.s.y - 11 } }); return;
+      }
+    }
+    let dig = null;
+    for (const f of [-1, 1]) for (let aim = -1.5; aim <= 1.5; aim += 0.15) for (const power of [0.35, 0.6, 0.8, 1]) {
+      const c = this.throwAt(W, WEAPONS.gitpush, f, aim, power, {});
+      if (c && !W.units.some(u => (u.own || u.self) && Math.hypot(u.x - c.x, u.y - 9 - c.y) < 75)) { const q = dist(c.x, c.y) * (0.85 + Math.random() * 0.3); if (!dig || q < dig.q) dig = { q, f, aim, power }; }
+      if (b.work > this.BUDGET) { b.work = 0; yield; }
+    }
+    if (dig) b.plan = this.plan('gitpush', dig.f, 5, { aim: dig.aim, power: dig.power });
   },
   // quick look: how good could a turn from (x, y) be?
   *glance(G, b, x, y) {
@@ -3783,8 +3811,8 @@ const UI = {
     const bw = 34;
     g.fillStyle = '#000'; g.fillRect(x - bw / 2 - 1, top - 13, bw + 2, 5);
     g.fillStyle = '#3a1010'; g.fillRect(x - bw / 2, top - 12, bw, 3);
-    g.fillStyle = d.nerves > 30 ? d.team.color : GAME.deadline && (GAME.tick >> 4) & 1 ? '#ffb0b0' : '#ff4040';
-    // never let a living dev's bar look empty (Deadline sets everyone to 1 Nerv = 1 % of the bar)
+    g.fillStyle = d.nerves > 30 ? d.team.color : '#ff4040';
+    // never let a living dev's bar look empty (1 Nerv = 1 % of the bar)
     g.fillRect(x - bw / 2, top - 12, Math.max(d.nerves > 0 ? 3 : 0, Math.round(bw * clamp(d.displayNerves / CONFIG.START_NERVES, 0, 1))), 3);
     if (d.nerves < 10) this.text(g, String(Math.max(0, Math.ceil(d.nerves))), x + bw / 2 + 4, top - 7, { size: 9, color: '#ff8080', bold: true, shadow: false });
     if (isActive && GAME.state !== 'over') {
@@ -3815,8 +3843,7 @@ const UI = {
     this.panel(g, A.x, A.y, A.w, A.h); g.fillStyle = '#555'; g.fillRect(mid, A.y + 3, 1, A.h - 6);
     for (let i = 0; i < len; i += 4) { g.fillStyle = ((i + (GAME.tick >> 1) * Math.sign(wind)) >> 2) & 1 ? '#9fd8ff' : '#4f8cff'; g.fillRect(wind > 0 ? mid + 2 + i : mid - 4 - i, A.y + 6, 3, A.h - 12); }
     if (wind === 0) this.text(g, 'Klima aus', mid, A.y + 14, { size: 10, align: 'center', color: '#888', shadow: false });
-    const dl = GAME.deadline ? 'DEADLINE!' : M.deadlineRound >= 999 ? '' : ` · Deadline in ${M.deadlineRound - GAME.round + 1}`;
-    if (!GAME.mode) this.fitText(g, GAME.deadline ? dl : `R${GAME.round}${dl}`, h.round.x, h.round.y, LAYOUT.portrait ? W - h.round.x - 8 : h.teams.x - h.round.x - 6, { size: 11, min: 8, color: GAME.deadline ? '#ff6b6b' : '#c9d1d9', shadow: true });
+    if (!GAME.mode) this.fitText(g, `Runde ${GAME.round}`, h.round.x, h.round.y, LAYOUT.portrait ? W - h.round.x - 8 : h.teams.x - h.round.x - 6, { size: 11, min: 8, color: '#c9d1d9', shadow: true });
     // team nerve bars
     const E = h.teams, th = GAME.teams.length > 3 ? 11 : 14, nameW = Math.min(84, E.w * 0.45);
     this.panel(g, E.x, E.y, E.w, GAME.teams.length * th + 6);
@@ -3878,8 +3905,7 @@ const UI = {
     // top-left: build info + round
     this.panel(g, 10, 10, 480, 44);
     this.text(g, `> v${VERSION} seed:${GAME.seed} map:${GAME.theme.name}`, 20, 28, { size: 13, color: '#7dffa8', shadow: false });
-    const dl = GAME.deadline ? 'DEADLINE! /dev/null steigt' : M.deadlineRound >= 999 ? 'keine Deadline' : `Deadline in ${M.deadlineRound - GAME.round + 1} Runde(n)`;
-    this.text(g, `Runde ${GAME.round}  ·  ${WORLDGEN.label(GAME.terrain.world)}  ·  ${dl}`, 20, 46, { size: 12, color: GAME.deadline ? '#ff6b6b' : '#aaa', shadow: false });
+    this.text(g, `Runde ${GAME.round}  ·  ${WORLDGEN.label(GAME.terrain.world)}`, 20, 46, { size: 12, color: '#aaa', shadow: false });
     if (GAME.mode && GAME.mode.hud && GAME.mstate) GAME.mode.hud(g, GAME);
     // top-center: Klimaanlage (wind, active in M3)
     this.panel(g, W / 2 - 120, 10, 240, 26);
@@ -4126,15 +4152,13 @@ const UI = {
    ===================================================================== */
 const SETTINGS = {
   volume: 60, music: 40, screenshake: true, particles: true, showHelp: true,
-  turnTime: 45, devsPerTeam: 3, deadlineRound: 8, ammo: 'standard', scheme: 'standard',
+  turnTime: 45, devsPerTeam: 3, ammo: 'standard', scheme: 'standard',
 };
 /* ---- game schemes ("Schema"): rule presets + an own, saved scheme ---- */
 const SCHEME_FIELDS = [
   { key: 'turnTime', label: 'zugzeit (daily standup)', vals: [15, 20, 30, 45, 60, 90], fmt: v => v + ' s', desc: 'Wie lange ein Zug dauert.' },
   { key: 'retreatTime', label: 'rückzugszeit', vals: [0, 1, 2, 3, 5, 8], fmt: v => v + ' s', desc: 'Zeit zum Weglaufen nach dem Schuss.' },
   { key: 'startNerves', label: 'start-nerven', vals: [50, 75, 100, 150, 200], fmt: v => String(v), desc: 'Nerven jedes Devs zu Beginn.' },
-  { key: 'deadlineRound', label: 'deadline nach', vals: [3, 4, 5, 6, 8, 10, 12, 15, 20], fmt: v => v + ' Runden', desc: 'Ab dieser Runde steigt /dev/null.' },
-  { key: 'deadlineRise', label: 'deadline-flut', vals: [14, 20, 28, 36, 50], fmt: v => v + ' px pro Runde', desc: 'Wie schnell /dev/null in der Deadline steigt.' },
   { key: 'crateChance', label: 'jira-tickets', vals: [0, 0.2, 0.3, 0.45, 0.6, 0.8, 1], fmt: v => Math.round(v * 100) + ' % pro Zug', desc: 'Chance auf eine Kiste pro Zug.' },
   { key: 'mines', label: 'legacy-code-minen', vals: [0, 2, 3, 5, 8, 12], fmt: v => String(v), desc: 'Minen auf der Karte zu Beginn.' },
   { key: 'barrels', label: 'server-racks', vals: [0, 2, 3, 4, 6, 10], fmt: v => String(v), desc: 'Explosive Racks auf der Karte zu Beginn.' },
@@ -4145,9 +4169,9 @@ const SCHEME_FIELDS = [
 const AMMO_VALS = [0, 1, 2, 3, 5, 9, -1];   // -1 = unlimited
 const SCHEME = {
   presets: {
-    einsteiger: { name: 'Einsteiger', turnTime: 60, retreatTime: 5, startNerves: 150, deadlineRound: 12, deadlineRise: 20, crateChance: 0.6, mines: 2, barrels: 3, windMax: 0.5, fallDmg: 0.5, ammo: 'standard', weaponAmmo: {} },
-    standard:   { name: 'Standard', turnTime: 45, retreatTime: 3, startNerves: 100, deadlineRound: 8, deadlineRise: 28, crateChance: 0.45, mines: 5, barrels: 4, windMax: 1, fallDmg: 1, ammo: 'standard', weaponAmmo: {} },
-    profi:      { name: 'Profi', turnTime: 30, retreatTime: 2, startNerves: 100, deadlineRound: 6, deadlineRise: 36, crateChance: 0.3, mines: 8, barrels: 6, windMax: 1, fallDmg: 1.5, ammo: 'standard', weaponAmmo: { airstrike: 0, holy: 0, rmrf: 0, monolith: 0 } },
+    einsteiger: { name: 'Einsteiger', turnTime: 60, retreatTime: 5, startNerves: 150, crateChance: 0.6, mines: 2, barrels: 3, windMax: 0.5, fallDmg: 0.5, ammo: 'standard', weaponAmmo: {} },
+    standard:   { name: 'Standard', turnTime: 45, retreatTime: 3, startNerves: 100, crateChance: 0.45, mines: 5, barrels: 4, windMax: 1, fallDmg: 1, ammo: 'standard', weaponAmmo: {} },
+    profi:      { name: 'Profi', turnTime: 30, retreatTime: 2, startNerves: 100, crateChance: 0.3, mines: 8, barrels: 6, windMax: 1, fallDmg: 1.5, ammo: 'standard', weaponAmmo: { airstrike: 0, holy: 0, rmrf: 0, monolith: 0 } },
   },
   custom: null,
   order() { return ['einsteiger', 'standard', 'profi', 'eigenes']; },
@@ -4233,7 +4257,7 @@ const MENUS = {
     const others = Object.keys(TEAMS).filter(k => k !== 'backend');
     const opp = pick(others);
     this.launch({
-      teams: ['backend', opp], devsPerTeam: 3, turnTime: 30, retreatTime: 3, deadlineRound: 5, deadlineRise: 34,
+      teams: ['backend', opp], devsPerTeam: 3, turnTime: 30, retreatTime: 3,
       ammo: SCHEME.current().ammo, weaponAmmo: { ...(SCHEME.current().weaponAmmo || {}) }, startNerves: 100, fallDmg: 1, mines: 3, barrels: 3, crateChance: 0.6, windMax: 1, ai: { [opp]: 'senior' },
       worldW: 1700, worldH: 1000, theme: 'random', world: WORLDGEN.defaults(),
     }, (Math.random() * 1e9) | 0);
@@ -4253,7 +4277,7 @@ const MENUS = {
     this.launch(base, 4200 + i * 77);
   },
   buildMode(kind) {
-    const base = { ...SCHEME.apply({ ...CONFIG.MATCH }), mode: kind, devsPerTeam: 1, turnTime: 9999, deadlineRound: 9999, ai: {}, theme: 'random',
+    const base = { ...SCHEME.apply({ ...CONFIG.MATCH }), mode: kind, devsPerTeam: 1, turnTime: 9999, ai: {}, theme: 'random',
       world: { ...WORLDGEN.defaults(), size: 'small' }, worldW: 1700, worldH: 1000, startNerves: 100 };
     if (kind === 'training') Object.assign(base, { teams: ['backend', 'dummy'], ammo: 'infinite', crateChance: 0, mines: 2, barrels: 4, world: { ...base.world, layout: 'hills' } });
     if (kind === 'race') Object.assign(base, { teams: ['backend'], ammo: 'standard', crateChance: 0, mines: 0, barrels: 0, windMax: 0, fallDmg: 0,
@@ -4786,7 +4810,7 @@ const GAME = {
   charging: false, power: 0, wind: 0, fuse: 3, girderAngle: 0,
   // turn state machine: 'turn' -> (fire) 'flight' -> 'retreat' -> 'settle' -> next 'turn' ... 'over'
   state: 'turn', timer: 0, fired: false, shotsFired: 0, turnHurt: false, settleTicks: 0,
-  round: 1, deadline: false, result: null, lastAttacker: null,
+  round: 1, lastHurt: 1, result: null, lastAttacker: null,
   menuOpen: false, menuCursor: { r: 0, c: 0 }, ctl: null,
   tick: 0, fps: 60, paused: false, matchTicks: 0, events: [],
   announce: null, banners: [],
@@ -4838,14 +4862,13 @@ const GAME = {
     const { w: ww, h: wh } = WORLDGEN.dims(world, match.worldW || CONFIG.WORLD_W, match.worldH || CONFIG.WORLD_H);
     if (!this.terrain || this.terrain.w !== ww || this.terrain.h !== wh) this.terrain = new Terrain(ww, wh);
     this.terrain.generate(this.seed, this.theme, world);
-    this.riseMult = Math.max(1, wh / 1280);   // tall maps flood faster
     this.events = []; this.matchTicks = 0; this.statsRecorded = false;
     this.terrain.devnullY = this.terrain.h - CONFIG.DEVNULL_OFFSET;
     this.projectiles = []; this.particles = []; this.floaters = []; this.banners = [];
     this.props = []; this.effects = []; this.fires = []; this.timers = [];
     this.charging = false; this.power = 0; AUDIO.chargeStop(); this.menuOpen = false;
     this.state = 'turn'; this.active = null; this.flightTicks = 0; this.overTicks = 0;
-    this.betweenDone = false; this.round = 1; this.roundTurns = 0; this.roundSize = 0; this.deadline = false; this.result = null; this.paused = false;
+    this.betweenDone = false; this.round = 1; this.lastHurt = 1; this.roundTurns = 0; this.roundSize = 0; this.result = null; this.paused = false;
 
     const rnd = mulberry32(this.seed ^ 0xBEEF);
     this.devs = []; this.teams = [];
@@ -4870,7 +4893,7 @@ const GAME = {
 
     this.mode = MODES[match.mode] || null; this.mstate = null;
     if (this.mode) this.mode.setup(this);
-    this.mission = MISSIONS.find(m => m.key === match.missionKey) || null; this.missionFailed = null;
+    this.mission = MISSIONS.find(m => m.key === match.missionKey) || null;
     if (this.mission && this.mission.setup) this.mission.setup(this);
     this.turnTeam = Math.floor(rnd() * this.teams.length) - 1;
     this.nextTurn(true);
@@ -4965,24 +4988,6 @@ const GAME = {
 
   newRound() {
     this.round++; this.roundTurns = 0;
-    if (this.mission && this.mission.maxRound && this.round > this.mission.maxRound && !this.missionFailed) {
-      this.missionFailed = 'Code Freeze erreicht'; this.surrender(this.teams[0]); this.checkWin(); return;
-    }
-    const M = this.match;
-    if (this.round > M.deadlineRound) {
-      if (!this.deadline) {
-        this.deadline = true;
-        for (const d of this.devs) if (!d.dead) d.nerves = 1;
-        this.banner('DEADLINE! Alle Nerven auf 1. /dev/null steigt.', '#ff6b6b');
-        this.shake(10);
-      }
-      // the flood speeds up every round past the deadline (keeps matches short)
-      const over = this.round - M.deadlineRound;
-      this.terrain.devnullY = Math.max(60, this.terrain.devnullY - M.deadlineRise * (this.riseMult || 1) * (1 + (over - 1) * 0.6));
-      for (const d of this.devs) if (!d.dead && d.y - 6 > this.terrain.devnullY) this.killDev(d, 'devnull');
-      this.refreshTeams();
-      this.checkWin();
-    }
   },
 
   fireWeapon(w, ctx = {}) {
@@ -5010,6 +5015,7 @@ const GAME = {
   },
 
   onDevHurt(d, amount, source) {
+    this.lastHurt = this.round;
     if (this.lastAttacker && source !== 'fall') {
       if (this.lastAttacker === d) d.stats.self += amount;
       else this.lastAttacker.stats.dmg += amount;
@@ -5024,8 +5030,8 @@ const GAME = {
   finishMission() {
     const m = this.mission; if (!m || !this.result || this.result.missionDone) return;
     this.result.missionDone = true;
-    const ok = !this.missionFailed && (m.check ? m.check(this) : this.result.winner === this.teams[0]);
-    let text = ok ? `Mission erfüllt: ${m.title}` : `Mission gescheitert: ${m.title}${this.missionFailed ? ' (' + this.missionFailed + ')' : ''}`;
+    const ok = m.check ? m.check(this) : this.result.winner === this.teams[0];
+    let text = ok ? `Mission erfüllt: ${m.title}` : `Mission gescheitert: ${m.title}`;
     if (ok) {
       const s = Storage.load(); s.missions = s.missions || {};
       if (!s.missions[m.key]) { s.missions[m.key] = true; Storage.save(s); SHOP.award(m.reward); text += `  ·  +${m.reward} Story Points`; }
@@ -5626,7 +5632,7 @@ const STEP = 1000 / CONFIG.TICK_HZ;
 let lastTime = performance.now(), acc = 0, fpsAcc = 0, fpsFrames = 0;
 function appUpdate() {
   if (INPUT.wasPressed('Escape')) BOSS.toggle();
-  MUSIC.setSong(APP.screen === 'menu' || GAME.state === 'over' ? 'menu' : GAME.deadline ? 'deadline' : 'game');
+  MUSIC.setSong(APP.screen === 'menu' || GAME.state === 'over' ? 'menu' : 'game');
   if (BOSS.on) { BOSS.update(); return; }
   if (APP.screen === 'menu') MENUS.update(); else GAME.update();
 }
