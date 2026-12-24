@@ -36,7 +36,7 @@ Im Match-Setup stellst du für jedes Team ein, ob ein Mensch oder die KI spielt.
 
 ### Schema-Editor
 
-`schema --edit` legt die Spielregeln fest: Zugzeit, Rückzugszeit, Start-Nerven, Deadline-Runde und -Flut, Kistenrate, Minen, Server-Racks, Klimaanlage, Fallschaden, Munitionsmodus (Standard, ∞ für alle, nur aus Kisten) und die Startmunition jeder einzelnen Waffe. Es gibt die Presets **Einsteiger**, **Standard** und **Profi**. Jede Änderung landet automatisch im Preset **Eigenes**, das gespeichert bleibt.
+`schema --edit` legt die Spielregeln fest: Zugzeit, Rückzugszeit, Start-Nerven, Kistenrate, Minen, Server-Racks, Klimaanlage, Fallschaden, Munitionsmodus (Standard, ∞ für alle, nur aus Kisten) und die Startmunition jeder einzelnen Waffe. Es gibt die Presets **Einsteiger**, **Standard** und **Profi**. Jede Änderung landet automatisch im Preset **Eigenes**, das gespeichert bleibt.
 
 ![Schema-Editor](docs/screenshots/21-schema-editor.png)
 
@@ -49,7 +49,7 @@ Im Match-Setup stellst du für jedes Team ein, ob ein Mensch oder die KI spielt.
 - Wer im eigenen Zug Schaden nimmt, beendet ihn sofort.
 - **/dev/null** liegt unten im Level. Wer hineinfällt, ist sofort raus.
 - **Klimaanlage:** Der Wind wechselt jeden Zug und wirkt auf Raketen, Bomben, Feuer und Rauch.
-- **Deadline:** Nach X Runden fallen alle Nerven auf 1, und /dev/null steigt jede Runde schneller.
+- **Kein Limit:** Eine Partie läuft, bis nur noch ein Team übrig ist, egal wie viele Runden es dauert.
 - **Jira-Tickets** fallen am Fallschirm vom Himmel: Waffenkiste, Kaffeepause (+25 Nerven) und Utility-Kiste.
 - **Legacy-Code** (Minen) liegt im Terrain und hat einen kurzen Zünder. Manchmal ist er deprecated und tut gar nichts.
 - **Server-Racks** explodieren bei Schaden und fangen Feuer.
@@ -196,7 +196,7 @@ Unabhängig vom Thema hat jede Karte eine von sieben Formen:
 | **Abteilungs-Silos** | Steile Türme mit flachen Dächern, dazwischen Abgründe und wackelige Brücken |
 | **Kommunikationsgraben** | Zwei Hochplateaus, dazwischen eine tiefe Schlucht, manchmal mit Felsbogen |
 | **Hierarchie-Pyramide** | Ein Berg aus Treppenstufen. Ganz oben sitzt die Geschäftsführung. |
-| **Karriereleiter** | Ein hoher, schmaler Schacht mit Stufen links und rechts. In der Deadline steigt /dev/null hier schneller. |
+| **Karriereleiter** | Ein hoher, schmaler Schacht mit Stufen links und rechts. |
 
 | | |
 |---|---|
@@ -222,7 +222,7 @@ Im Fort-Modus startet jedes Team in seiner eigenen Abteilungs-Festung, mit Zinne
 | Nr. | Mission | Ziel |
 |---|---|---|
 | 1 | Erster Arbeitstag | Gewinne gegen QA (KI Praktikant) |
-| 2 | Code Freeze | Gewinne gegen Frontend (KI Senior), bevor Runde 7 beginnt |
+| 2 | Code Freeze | Gewinne gegen Frontend (KI Senior) |
 | 3 | Nur Hotfixes | Nur Git Push, Hotfix und Anstupsen gegen zwei Praktikanten-Teams |
 | 4 | Microservices-Hölle | Inselwelt mit voller Klimaanlage gegen die KI-Agenten |
 | 5 | Backlog-Sturm | Body Count bis mindestens Welle 3 |
