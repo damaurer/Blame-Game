@@ -14,7 +14,7 @@ Grafik, Sound und Musik werden komplett per Code erzeugt.
 
 - **Online:** https://damaurer.github.io/Blame-Game/ (GitHub Pages)
 - **Offline:** `blame-game.html` herunterladen und per Doppelklick im Browser öffnen (aktuelles Chrome, Edge oder Firefox).
-- **Handy & Tablet:** läuft im mobilen Browser mit Touch-Steuerung, am besten im Querformat. Tipp: Seite zum Startbildschirm hinzufügen, dann startet sie ohne Browserleiste.
+- **Handy & Tablet:** läuft im mobilen Browser mit Touch-Steuerung, im Hoch- und im Querformat. Menüs und Anzeigen passen sich dem Bildschirm an. Tipp: Seite zum Startbildschirm hinzufügen, dann startet sie ohne Browserleiste.
 
 ## Spielmodi
 
@@ -86,16 +86,22 @@ Im Match-Setup stellst du für jedes Team ein, ob ein Mensch oder die KI spielt.
 | Steuerkreuz links | ◀ ▶ laufen, ▲ ▼ zielen (Finger kann zwischen den Tasten gleiten) |
 | FEUER | halten lädt auf (gelber Ring), loslassen feuert |
 | SPRUNG / SALTO | Sprung / Rückwärtssalto |
-| WAFFEN | Waffenmenü, dann Waffe antippen |
+| WAFFEN | Waffenmenü, dann Waffe antippen (ihre Beschreibung erscheint kurz danach) |
 | Zünder-Knopf (z. B. „3s“) | Zündzeit 1–5 s durchschalten |
 | Ziel-Waffen | Ziel antippen setzt die Markierung, BESTÄTIGEN feuert |
-| Wischen mit einem Finger | Kamera verschieben, ◎ holt sie zurück |
+| Zwei Finger auf/zu | rein- und rauszoomen, bis zur ganzen Karte |
+| Wischen mit einem Finger | Kamera verschieben |
+| ◎ | zurück zum aktiven Dev, mit normalem Zoom |
 | II / IDE | Pause / Boss-Taste |
-| Menüs | Zeile antippen; bei ‹ Wert › links tippen verringert, rechts erhöht. Seed und Teamnamen über die Bildschirmtastatur. |
+| Menüs | Zeile antippen, Wischen scrollt; ‹ und › ändern den Wert. Seed und Teamnamen über die Bildschirmtastatur. |
 
-Im Hochformat erscheint ein Hinweis zum Drehen. Beim ersten Tippen schaltet das Spiel in den Vollbildmodus und sperrt das Querformat, sofern der Browser das erlaubt (auf dem iPhone nicht möglich); im Hauptmenü gibt es dafür auch den Knopf VOLLBILD. Der Ton startet beim ersten Tippen.
+Zu Beginn jedes Zugs zoomt die Kamera auf den Dev, der dran ist. Solange etwas fliegt, geht sie weiter raus. Ein selbst gewählter Zoom gilt bis zum nächsten Zug.
+
+Beim ersten Tippen schaltet das Spiel in den Vollbildmodus, sofern der Browser das erlaubt (auf dem iPhone nicht möglich); im Hauptmenü gibt es dafür auch einen Knopf. Der Ton startet beim ersten Tippen.
 
 ![Touch-Steuerung](docs/screenshots/14-touch-steuerung.png)
+
+<img src="docs/screenshots/25-handy-menue.png" width="260" alt="Hauptmenü im Hochformat"> <img src="docs/screenshots/26-handy-hochformat.png" width="260" alt="Spiel im Hochformat">
 
 ## Waffen & Werkzeuge (IT-Edition)
 

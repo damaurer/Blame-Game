@@ -3,9 +3,16 @@
   BLAME GAME – "Produktion ist down. Niemand weiß, wer schuld ist."
   Rundenbasiertes Artillerie-Spiel mit IT-Humor. Eine Datei, offline, keine Abhängigkeiten.
 
-  VERSION: 1.10.0
+  VERSION: 1.11.0
 
   CHANGELOG
+  1.11.0 – Handy-Version überarbeitet:
+    - Kamera zoomt zu Beginn jedes Zugs auf den Dev, der dran ist, und weiter raus, solange etwas fliegt
+    - Zwei-Finger-Geste zoomt stufenlos bis zur ganzen Karte, ◎ holt die Kamera zurück
+    - Das Spiel füllt den ganzen Bildschirm, im Quer- und jetzt auch im Hochformat (kein Dreh-Hinweis mehr)
+    - Eigenes Touch-Layout für Menüs (große Zeilen, Wischen zum Scrollen, feste Zurück- und Start-Knöpfe),
+      Anzeige im Spiel, Waffenmenü, Pause und Postmortem-Bericht; Schrift ist jetzt lesbar groß
+    - Waffenbeschreibung erscheint nach der Auswahl; Notch und Home-Balken werden ausgespart
   1.10.0 – Die KI versteht ihr Arsenal:
     - KI rechnet für jede Waffe die echte Wirkung durch: Einschläge, Splitter, Rückstoß bis nach /dev/null, Fallschaden,
       Server-Racks, Minen, Gift und Feuer; die eigene Zitterhand ist eingerechnet
@@ -187,27 +194,18 @@
     image-rendering: pixelated; image-rendering: crisp-edges;
     outline: none; touch-action: none;
   }
-  /* phones held upright: ask to rotate (the game needs 16:9) */
-  #rotate { display: none; position: fixed; inset: 0; z-index: 5; background: #07080c; color: #7dffa8;
-    font: 16px/1.5 ui-monospace, Menlo, Consolas, monospace; text-align: center;
-    flex-direction: column; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; }
-  #rotate .phone { width: 46px; height: 78px; border: 3px solid #7dffa8; border-radius: 8px; margin-bottom: 22px;
-    animation: turn 2.4s ease-in-out infinite; }
-  #rotate small { color: #8a9aaa; }
-  @keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
-  @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
+  :root { --sat: env(safe-area-inset-top, 0px); --sar: env(safe-area-inset-right, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px); }
 </style>
 </head>
 <body>
 <canvas id="game" width="1280" height="720" tabindex="0"></canvas>
-<div id="rotate"><div class="phone"></div>&gt; Bitte Gerät ins Querformat drehen.<br><small>Produktion ist auch im Hochformat down, aber das Spiel braucht Platz.</small></div>
 <script>
 'use strict';
 
 /* =====================================================================
    CONFIG
    ===================================================================== */
-const VERSION = '1.10.0';
+const VERSION = '1.11.0';
 const CONFIG = {
   VIEW_W: 1280, VIEW_H: 720,
   WORLD_W: 2560, WORLD_H: 1280,
@@ -241,7 +239,7 @@ const CONFIG = {
   SCREENSHAKE: true,
   PARTICLES: true,
   MAX_PARTICLES: 600,
-  FONT_MONO: 'Consolas, "Cascadia Mono", "Lucida Console", "Courier New", monospace',
+  FONT_MONO: 'Consolas, Menlo, "Cascadia Mono", "Lucida Console", "Courier New", monospace',
 };
 const DEV_W = 10, DEV_H = 17;  // hitbox; feet at (x, y), box x-5..x+4, y-17..y-1
 
@@ -360,9 +358,7 @@ const MODES = {
     rescue(G, d) { if (d.teamKey === 'dummy') return false; const s = G.safeSpot(d); if (!s) return false; d.x = s.x; d.y = s.y; d.vx = d.vy = 0; d.launch(0, 0, 'fall'); d.say('Nochmal von vorn.'); return true; },
     hud(g, G) {
       const tm = G.teams.find(t => !t.passive), me = tm && tm.devs[0];
-      UI.panel(g, 772, 10, 388, 48);
-      UI.text(g, '> Schießstand: alle Waffen unbegrenzt', 782, 28, { size: 12, color: '#e0c070', shadow: false });
-      UI.text(g, `Schüsse ${me ? me.stats.shots : 0}  ·  Schaden ${me ? Math.round(me.stats.dmg) : 0}  ·  Dummies erledigt ${G.mstate.kills}`, 782, 47, { size: 12, color: "#ccc", shadow: false });
+      UI.modePanel(g, '> Schießstand: alle Waffen unbegrenzt', '#e0c070', `Schüsse ${me ? me.stats.shots : 0}  ·  Schaden ${me ? Math.round(me.stats.dmg) : 0}  ·  Dummies erledigt ${G.mstate.kills}`);
     },
   },
 
@@ -427,9 +423,7 @@ const MODES = {
     },
     hud(g, G) {
       const M = G.mstate, fmt = t => `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}.${Math.floor(t % 60 / 6)}`;
-      UI.panel(g, 772, 10, 388, 48);
-      UI.text(g, `> LAN-Kabel-Rennen  ${fmt(M.t)}`, 782, 28, { size: 13, color: '#9fd8ff', shadow: false, bold: true });
-      UI.text(g, `Checkpoint ${M.next}/${M.cps.length}  ·  Stürze ${M.falls}  ·  Bestzeit ${M.best ? fmt(M.best) : '-'}`, 782, 47, { size: 12, color: "#ccc", shadow: false });
+      UI.modePanel(g, `> LAN-Kabel-Rennen  ${fmt(M.t)}`, '#9fd8ff', `Checkpoint ${M.next}/${M.cps.length}  ·  Stürze ${M.falls}  ·  Bestzeit ${M.best ? fmt(M.best) : '-'}`);
     },
     over(G) { const M = G.mstate; if (!M.done) return ['Aufgegeben.', `Checkpoints: ${M.next}/${M.cps.length}`, 'Keine Zeit gewertet.']; const f = t => `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}.${Math.floor(t % 60 / 6)}`; return [`Zeit: ${f(M.t)}`, `Stürze: ${M.falls} (je +5 s)`, M.record ? 'Neue Bestzeit für diesen Seed!' : `Bestzeit: ${f(M.best)}`]; },
   },
@@ -467,9 +461,7 @@ const MODES = {
     },
     rescue() { return false; },
     hud(g, G) {
-      UI.panel(g, 772, 10, 388, 48);
-      UI.text(g, `> Body Count  ·  Welle ${G.mstate.wave}`, 782, 28, { size: 13, color: '#ff8a8a', shadow: false, bold: true });
-      UI.text(g, `Tickets geschlossen: ${G.mstate.kills}`, 782, 47, { size: 12, color: "#ccc", shadow: false });
+      UI.modePanel(g, `> Body Count  ·  Welle ${G.mstate.wave}`, '#ff8a8a', `Tickets geschlossen: ${G.mstate.kills}`);
     },
     over(G) { const M = G.mstate; return [`Überlebt bis Welle ${M.wave}`, `Tickets geschlossen: ${M.kills}`, M.wave >= 5 ? 'Das Backlog hat dich trotzdem erwischt.' : 'Das Backlog gewinnt immer.']; },
   },
@@ -830,6 +822,51 @@ const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 ctx.imageSmoothingEnabled = false;
 
+/* ---- screen layout: desktop = fixed 1280×720; touch devices = view in (roughly) CSS pixels that fills the whole screen ---- */
+const LAYOUT = {
+  mobile: false, portrait: false,
+  PX: 1,                                  // canvas pixels per view unit
+  inset: { l: 0, t: 0, r: 0, b: 0 },      // notch / home indicator, in view units
+  apply() {
+    const iw = Math.max(1, window.innerWidth), ih = Math.max(1, window.innerHeight);
+    this.mobile = TOUCH.active;
+    let cw, ch;
+    if (this.mobile) {
+      const short = Math.min(iw, ih), unit = short < 340 ? short / 340 : clamp(short / 430, 1, 1.4);   // CSS px per view unit
+      CONFIG.VIEW_W = Math.round(iw / unit); CONFIG.VIEW_H = Math.round(ih / unit);
+      this.PX = Math.min(window.devicePixelRatio || 1, 2) * unit;
+      this.portrait = ih > iw; cw = iw; ch = ih;
+      const cs = getComputedStyle(document.documentElement), v = k => (parseFloat(cs.getPropertyValue(k)) || 0) / unit;
+      this.inset = { l: v('--sal'), t: v('--sat'), r: v('--sar'), b: v('--sab') };
+    } else {
+      CONFIG.VIEW_W = 1280; CONFIG.VIEW_H = 720; this.PX = 1; this.portrait = false; this.inset = { l: 0, t: 0, r: 0, b: 0 };
+      const s = Math.min(iw / 1280, ih / 720); cw = Math.floor(1280 * s); ch = Math.floor(720 * s);
+    }
+    const bw = Math.round(CONFIG.VIEW_W * this.PX), bh = Math.round(CONFIG.VIEW_H * this.PX);
+    if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }   // resets the context state
+    ctx.setTransform(this.PX, 0, 0, this.PX, 0, 0); ctx.imageSmoothingEnabled = false;
+    canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px';
+    canvas.style.imageRendering = this.mobile ? 'auto' : '';
+  },
+  // positions of the in-game touch HUD
+  hud() {
+    const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H, I = this.inset, P = this.portrait;
+    const top = I.t + 6, bottom = H - I.b - 6;
+    const padX = I.l + 88, padY = bottom - 82, fx = W - I.r - 56, fy = bottom - 52;
+    const cx = P ? I.l + 178 : W / 2;
+    return {
+      top, bottom, padX, padY, fx, fy,
+      timer: { x: cx - 26, y: top, w: 52, h: 40 },
+      wind: P ? { x: I.l + 8, y: top + 46, w: 120, h: 20 } : { x: cx + 32, y: top, w: 104, h: 20 },
+      round: P ? { x: I.l + 136, y: top + 60 } : { x: cx + 34, y: top + 34 },
+      teams: P ? { x: cx + 32, y: top, w: W - I.r - 8 - (cx + 32) } : { x: W - I.r - 8 - 170, y: top, w: 170 },
+      msgY: top + (P ? 72 : 46),
+      info: P ? { x: I.l + 8, w: W - I.l - I.r - 16 } : { x: padX + 84, w: fx - 128 - (padX + 84) },
+      controlsH: P ? 200 : 0,      // height of the thumb zone that the camera keeps free
+    };
+  },
+};
+
 const INPUT = {
   down: new Set(), pressed: new Set(), released: new Set(), clicks: [], typed: [],
   mouse: { x: 0, y: 0, inside: false, dragging: false, dragStartX: 0, dragStartY: 0, camStartX: 0, camStartY: 0, moved: 0 },
@@ -878,64 +915,66 @@ canvas.addEventListener('mousemove', e => {
   if (m.dragging) {
     const dx = p.x - m.dragStartX, dy = p.y - m.dragStartY;
     if (Math.abs(dx) + Math.abs(dy) > 5) { m.dragMoved = true; CAMERA.setFree(); }
-    if (CAMERA.free) { CAMERA.x = m.camStartX - dx; CAMERA.y = m.camStartY - dy; CAMERA.clampPos(); }
+    if (CAMERA.free) { CAMERA.x = m.camStartX - dx / CAMERA.z; CAMERA.y = m.camStartY - dy / CAMERA.z; CAMERA.clampPos(); }
   }
 });
 canvas.addEventListener('mouseleave', () => { INPUT.mouse.inside = false; });
 canvas.addEventListener('wheel', e => { if (APP.screen === 'menu' && !BOSS.on) { e.preventDefault(); MENUS.scrollBy(Math.sign(e.deltaY)); } }, { passive: false });
 
 /* =====================================================================
-   TOUCH  (mobile: on-screen buttons press virtual keys; tap = click; drag = camera)
+   TOUCH  (mobile: on-screen buttons press virtual keys; tap = click; drag = camera; two fingers = zoom)
    ===================================================================== */
 const TOUCH = {
   active: matchMedia('(pointer: coarse)').matches,   // show touch UI (also switched on by the first touch)
-  fingers: new Map(),   // id -> { x, y, sx, sy, btn, moved, camX, camY }
+  fingers: new Map(),   // id -> { x, y, sx, sy, btn, moved }
   held: new Map(),      // virtual key -> number of fingers holding it
   triedFullscreen: false,
+  hintDone: false,      // the "two fingers: zoom" hint is shown until the first pinch or shot
   target: null,         // world point picked by tap for target weapons (confirmed with the fire button)
 
-  // buttons in canvas coordinates for the current context
+  // buttons in view coordinates for the current context
   buttons() {
     if (!this.active) return [];
-    if (BOSS.on) return [{ id: 'boss', key: 'Escape', x: 1200, y: 60, r: 36, label: 'ZURÜCK' }];
+    const W = CONFIG.VIEW_W, I = LAYOUT.inset;
+    if (BOSS.on) return [{ id: 'boss', key: 'Escape', x: W - I.r - 40, y: I.t + 40, r: 30, label: 'ZURÜCK' }];
     if (APP.screen === 'menu') {
-      const B = [{ id: 'fs', x: 1220, y: 44, r: 34, label: 'VOLLBILD', small: true, action: () => this.toggleFullscreen() }];
-      if (MENUS.items().length > MENUS.ROWS) {
-        B.push({ id: 'mup', x: 1220, y: 240, r: 30, label: '▲', action: () => MENUS.scrollBy(-5) });
-        B.push({ id: 'mdn', x: 1220, y: 560, r: 30, label: '▼', action: () => MENUS.scrollBy(5) });
-      }
-      return B;
+      if (MENUS.screen !== 'main' || !document.documentElement.requestFullscreen) return [];   // iPhone: no fullscreen API
+      return [{ id: 'fs', x: W - I.r - 28, y: I.t + 26, r: 18, icon: 'fullscreen', action: () => this.toggleFullscreen() }];
     }
-    const B = [];
-    B.push({ id: 'boss', key: 'Escape', x: 156, y: 84, r: 22, label: 'IDE' });
+    const B = [], h = LAYOUT.hud(), ty = h.top + 20;
     if (GAME.state === 'over') {
-      B.push({ id: 'rematch', key: 'Enter', x: 1180, y: 600, r: 48, label: 'REMATCH' });
-      B.push({ id: 'newmap', key: 'KeyR', x: 1180, y: 476, r: 42, label: 'NEUE MAP' });
-      B.push({ id: 'menu', key: 'KeyM', x: 100, y: 620, r: 40, label: 'MENÜ' });
+      const xs = LAYOUT.portrait ? [W / 2 - 110, W / 2, W / 2 + 110] : null, x = W - I.r - 50, y = h.bottom - 38;
+      B.push({ id: 'menu', key: 'KeyM', x: xs ? xs[0] : x, y: xs ? y : y - 176, r: 34, label: 'MENÜ' });
+      B.push({ id: 'newmap', key: 'KeyR', x: xs ? xs[1] : x, y: xs ? y : y - 88, r: 34, label: 'NEUE MAP' });
+      B.push({ id: 'rematch', key: 'Enter', x: xs ? xs[2] : x, y, r: 38, label: 'REMATCH', color: '#ffd23f' });
       return B;
     }
-    B.push({ id: 'pause', key: 'KeyP', x: 36, y: 84, r: 22, label: GAME.paused ? '▶' : 'II' });
-    if (GAME.paused) { B.push({ id: 'quit', key: 'KeyQ', x: 640, y: 470, r: 46, label: 'MENÜ' }); return B; }
-    B.push({ id: 'cam', key: 'KeyC', x: 96, y: 84, r: 22, label: '◎' });
+    if (GAME.paused) {
+      const y = CONFIG.VIEW_H / 2 + 62;
+      return [{ id: 'quit', key: 'KeyQ', x: W / 2 - 60, y, r: 40, label: 'MENÜ' }, { id: 'pause', key: 'KeyP', x: W / 2 + 60, y, r: 40, label: 'WEITER', color: '#ffd23f' }];
+    }
+    if (GAME.menuOpen) { const m = UI.menuGeom(); return [{ id: 'menu', key: 'Tab', x: m.x + m.w - 24, y: m.y + 20, r: 17, label: 'X' }]; }
+    B.push({ id: 'pause', key: 'KeyP', x: I.l + 28, y: ty, r: 18, label: 'II' });
+    B.push({ id: 'boss', key: 'Escape', x: I.l + 74, y: ty, r: 18, label: 'IDE' });
+    B.push({ id: 'cam', x: I.l + 120, y: ty, r: 18, label: '◎', color: CAMERA.free || CAMERA.userZ ? '#ffd23f' : null, action: () => CAMERA.reset() });
     const tm = GAME.activeTeam();
-    if (!tm || tm.ai || GAME.state === 'over') return B;   // AI turn: only pause / camera / boss
+    if (!tm || tm.ai) return B;   // AI turn: only pause / camera / boss
     // movement pad (left)
-    B.push({ id: 'left', key: 'ArrowLeft', x: 64, y: 540, r: 40, label: '◀' });
-    B.push({ id: 'right', key: 'ArrowRight', x: 204, y: 540, r: 40, label: '▶' });
-    B.push({ id: 'up', key: 'ArrowUp', x: 134, y: 470, r: 36, label: '▲' });
-    B.push({ id: 'down', key: 'ArrowDown', x: 134, y: 610, r: 36, label: '▼' });
+    B.push({ id: 'left', key: 'ArrowLeft', x: h.padX - 48, y: h.padY, r: 31, label: '◀' });
+    B.push({ id: 'right', key: 'ArrowRight', x: h.padX + 48, y: h.padY, r: 31, label: '▶' });
+    B.push({ id: 'up', key: 'ArrowUp', x: h.padX, y: h.padY - 47, r: 29, label: '▲' });
+    B.push({ id: 'down', key: 'ArrowDown', x: h.padX, y: h.padY + 47, r: 29, label: '▼' });
     // actions (right)
     const w = GAME.weapon();
-    B.push({ id: 'menu', key: 'Tab', x: 1200, y: 484, r: 32, label: GAME.menuOpen ? 'ZU' : 'WAFFEN' });
-    if (GAME.menuOpen) { B.push({ id: 'jump', key: 'Enter', x: 1176, y: 590, r: 50, label: 'WÄHLEN' }); return B; }
     if (w.mode === 'target') {
       const ok = this.target && GAME.canFire(w);
-      B.push({ id: 'fire', x: 1176, y: 586, r: 54, label: ok ? 'BESTÄTIGEN' : 'ZIEL TIPPEN', small: true, dim: !ok,
-        action: () => { if (ok) INPUT.clicks.push({ x: this.target.x - CAMERA.x, y: this.target.y - CAMERA.y, button: 0, touch: true }); this.target = null; } });
-    } else B.push({ id: 'fire', key: 'Space', x: 1176, y: 586, r: 54, label: w.mode === 'charge' ? 'FEUER' : 'FEUER' });
-    B.push({ id: 'jump', key: 'Enter', x: 1050, y: 646, r: 36, label: 'SPRUNG' });
-    B.push({ id: 'flip', key: 'Backspace', x: 1046, y: 548, r: 30, label: 'SALTO' });
-    if (w.fuse && GAME.canFire(w)) B.push({ id: 'fuse', x: 1090, y: 470, r: 28, label: `${GAME.fuse}s`, action: () => { INPUT.pressed.add('Digit' + (GAME.fuse % 5 + 1)); } });
+      B.push({ id: 'fire', x: h.fx, y: h.fy, r: 42, label: ok ? 'BESTÄTIGEN' : 'ZIEL TIPPEN', dim: !ok,
+        action: () => { if (ok) { const p = CAMERA.toScreen(this.target.x, this.target.y); INPUT.clicks.push({ x: p.x, y: p.y, world: { ...this.target }, button: 0, touch: true }); } this.target = null; } });
+    } else B.push({ id: 'fire', key: 'Space', x: h.fx, y: h.fy, r: 42, label: 'FEUER' });
+    B.push({ id: 'menu', key: 'Tab', x: h.fx + 6, y: h.fy - 84, r: 29, label: 'WAFFEN', weapon: w.key });
+    B.push({ id: 'jump', key: 'Enter', x: h.fx - 82, y: h.fy + 20, r: 27, label: 'SPRUNG' });
+    B.push({ id: 'flip', key: 'Backspace', x: h.fx - 76, y: h.fy - 42, r: 25, label: 'SALTO' });
+    if (w.fuse && GAME.canFire(w)) B.push({ id: 'fuse', x: h.fx - 56, y: h.fy - 98, r: 22, label: `${GAME.fuse}s`, action: () => { INPUT.pressed.add('Digit' + (GAME.fuse % 5 + 1)); } });
     return B;
   },
 
@@ -962,7 +1001,7 @@ const TOUCH = {
       if (document.fullscreenElement) document.exitFullscreen();
       else {
         const p = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
-        if (p && p.then) p.then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} }).catch(() => {});
+        if (p && p.catch) p.catch(() => {});
       }
     } catch (e) { /* not supported (e.g. iPhone) */ }
   },
@@ -970,35 +1009,53 @@ const TOUCH = {
   start(e) {
     e.preventDefault();
     AUDIO.init();
-    if (!this.active) this.active = true;
+    if (!this.active) { this.active = true; fitCanvas(); }
     UI.showHelp = false;
-    if (!this.triedFullscreen) { this.triedFullscreen = true; if (!document.fullscreenElement) this.toggleFullscreen(); }
     for (const t of e.changedTouches) {
       const p = canvasPos(t), b = this.hit(p.x, p.y);
-      const f = { x: p.x, y: p.y, sx: p.x, sy: p.y, btn: b, moved: false, camX: CAMERA.x, camY: CAMERA.y };
+      const f = { x: p.x, y: p.y, sx: p.x, sy: p.y, btn: b, moved: false };
+      if (APP.screen === 'menu') MENUS.fling = 0;
       this.fingers.set(t.identifier, f);
       if (b) this.press(b);
       INPUT.mouse.x = p.x; INPUT.mouse.y = p.y; INPUT.mouse.moved = performance.now();
     }
   },
+  // finger positions that move the camera (not on a button)
+  freeFingers() { return [...this.fingers.values()].filter(f => !f.btn); },
+  canPan() { return APP.screen === 'game' && !BOSS.on && !GAME.menuOpen && !GAME.paused && GAME.state !== 'over'; },
   move(e) {
     e.preventDefault();
+    const before = this.freeFingers().slice(0, 2).map(f => ({ x: f.x, y: f.y }));
+    let panned = null;
     for (const t of e.changedTouches) {
       const f = this.fingers.get(t.identifier); if (!f) continue;
-      const p = canvasPos(t); f.x = p.x; f.y = p.y;
+      const p = canvasPos(t), ox = f.x, oy = f.y; f.x = p.x; f.y = p.y;
       if (f.btn) {
         // slide between pad buttons without lifting the finger
         const b = this.hit(p.x, p.y);
-        if (b && b.key && b !== f.btn && f.btn.key && ['left', 'right', 'up', 'down'].includes(b.id) && ['left', 'right', 'up', 'down'].includes(f.btn.id)) { this.release(f.btn); f.btn = b; this.press(b); }
+        if (b && b.key && b.id !== f.btn.id && f.btn.key && ['left', 'right', 'up', 'down'].includes(b.id) && ['left', 'right', 'up', 'down'].includes(f.btn.id)) { this.release(f.btn); f.btn = b; this.press(b); }
         continue;
       }
-      if (!f.moved && Math.hypot(p.x - f.sx, p.y - f.sy) > 14) f.moved = true;
-      if (f.moved && APP.screen === 'game') { CAMERA.setFree(); CAMERA.x = f.camX - (p.x - f.sx); CAMERA.y = f.camY - (p.y - f.sy); CAMERA.clampPos(); }
+      if (!f.moved && Math.hypot(p.x - f.sx, p.y - f.sy) > 10) { f.moved = true; panned = { dx: p.x - f.sx, dy: p.y - f.sy }; }
+      else if (f.moved) panned = { dx: p.x - ox, dy: p.y - oy };
+    }
+    const now = this.freeFingers().slice(0, 2);
+    if (before.length === 2 && now.length === 2) {   // two fingers: zoom around the point between them, moving both also pans
+      now[0].moved = now[1].moved = true;
+      if (!this.canPan()) return;
+      const d0 = Math.hypot(before[0].x - before[1].x, before[0].y - before[1].y), d1 = Math.hypot(now[0].x - now[1].x, now[0].y - now[1].y);
+      CAMERA.pinch({ x: (before[0].x + before[1].x) / 2, y: (before[0].y + before[1].y) / 2 }, { x: (now[0].x + now[1].x) / 2, y: (now[0].y + now[1].y) / 2 }, Math.max(d1, 20) / Math.max(d0, 20));
+      this.hintDone = true;
+    } else if (panned) {
+      if (APP.screen === 'menu' && !BOSS.on) { MENUS.my -= panned.dy; MENUS.fling = -panned.dy; }
+      else if (GAME.state === 'over') UI.reportScroll -= panned.dy;
+      else if (this.canPan()) { CAMERA.setFree(); CAMERA.x -= panned.dx / CAMERA.z; CAMERA.y -= panned.dy / CAMERA.z; CAMERA.clampPos(); }
     }
   },
   end(e) {
     e.preventDefault();
     AUDIO.init();   // iOS only unlocks audio on touchend
+    if (!this.triedFullscreen) { this.triedFullscreen = true; if (!document.fullscreenElement) this.toggleFullscreen(); }   // needs a finished tap
     for (const t of e.changedTouches) {
       const f = this.fingers.get(t.identifier); if (!f) continue;
       this.fingers.delete(t.identifier);
@@ -1006,9 +1063,9 @@ const TOUCH = {
       if (!f.moved) {
         INPUT.mouse.x = f.sx; INPUT.mouse.y = f.sy; INPUT.mouse.moved = performance.now();
         const w = APP.screen === 'game' && !BOSS.on ? GAME.weapon() : null, tm = w && GAME.activeTeam();
-        if (w && w.mode === 'target' && !GAME.menuOpen && tm && !tm.ai && GAME.canFire(w)) {
+        if (w && w.mode === 'target' && !GAME.menuOpen && !GAME.paused && tm && !tm.ai && GAME.canFire(w)) {
           // target weapons: a tap only places the marker, the fire button confirms (no accidental airstrikes)
-          this.target = { x: f.sx + CAMERA.x, y: f.sy + CAMERA.y }; AUDIO.blip(1.1);
+          this.target = CAMERA.toWorld(f.sx, f.sy); AUDIO.blip(1.1);
         } else INPUT.clicks.push({ x: f.sx, y: f.sy, button: 0, touch: true });
       }
     }
@@ -1021,9 +1078,9 @@ const TOUCH = {
       const w = GAME.weapon();
       if (w.mode !== 'target' || !GAME.canFire(w)) this.target = null;
       else {
-        const tx = this.target.x - CAMERA.x, ty = this.target.y - CAMERA.y;
+        const { x: tx, y: ty } = CAMERA.toScreen(this.target.x, this.target.y);
         if (w.rotate) {
-          g.save(); g.translate(tx, ty); g.rotate(GAME.girderAngle); g.fillStyle = 'rgba(154,166,178,0.6)'; g.fillRect(-36, -4, 72, 8); g.restore();
+          g.save(); g.translate(tx, ty); g.scale(CAMERA.z, CAMERA.z); g.rotate(GAME.girderAngle); g.fillStyle = 'rgba(154,166,178,0.6)'; g.fillRect(-36, -4, 72, 8); g.restore();
         } else {
           g.strokeStyle = w.color; g.lineWidth = 2; g.beginPath(); g.arc(tx, ty, 12, 0, Math.PI * 2);
           g.moveTo(tx - 20, ty); g.lineTo(tx + 20, ty); g.moveTo(tx, ty - 20); g.lineTo(tx, ty + 20); g.stroke();
@@ -1034,19 +1091,26 @@ const TOUCH = {
       const down = (b.key && this.held.has(b.key)) || (b.id === 'fire' && GAME.charging);
       g.globalAlpha = down ? 0.75 : b.dim ? 0.25 : 0.42;
       g.fillStyle = down ? '#7dffa8' : '#0b1018'; g.beginPath(); g.arc(b.x, b.y, b.r, 0, Math.PI * 2); g.fill();
-      g.globalAlpha = 0.9; g.strokeStyle = b.id === 'fire' ? GAME.weapon().color : '#7dffa8'; g.lineWidth = 2; g.stroke();
+      g.globalAlpha = 0.9; g.strokeStyle = b.color || (b.id === 'fire' ? GAME.weapon().color : '#7dffa8'); g.lineWidth = 2; g.stroke();
       if (b.id === 'fire' && GAME.charging) {   // charge ring
         g.strokeStyle = '#ffd23f'; g.lineWidth = 5; g.beginPath(); g.arc(b.x, b.y, b.r - 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * GAME.power); g.stroke();
       }
       g.globalAlpha = 1;
-      const size = b.label.length > 6 || b.small ? 12 : b.r > 30 ? 16 : 13;
-      UI.text(g, b.label, b.x, b.y + size / 3, { size, align: 'center', bold: true, color: down ? '#05070a' : '#e6e6e6', shadow: false });
+      if (b.icon === 'fullscreen') {
+        const s = 7; g.strokeStyle = '#e6e6e6'; g.lineWidth = 2; g.beginPath();
+        for (const [ix, iy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { g.moveTo(b.x + ix * s, b.y + iy * (s - 5)); g.lineTo(b.x + ix * s, b.y + iy * s); g.lineTo(b.x + ix * (s - 5), b.y + iy * s); }
+        g.stroke(); continue;
+      }
+      if (b.weapon) g.drawImage(weaponIcon(b.weapon), Math.round(b.x - 12), Math.round(b.y - 20));
+      const size = UI.fit(b.label, b.r * 1.75, b.r > 30 ? 15 : 13, 8);
+      UI.text(g, b.label, b.x, b.y + (b.weapon ? 16 : size / 3), { size, align: 'center', bold: true, color: down ? '#05070a' : '#e6e6e6', shadow: false });
     }
   },
 };
 canvas.addEventListener('touchstart', e => TOUCH.start(e), { passive: false });
 canvas.addEventListener('touchmove', e => TOUCH.move(e), { passive: false });
 canvas.addEventListener('touchend', e => TOUCH.end(e), { passive: false });
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });   // iOS page zoom
 canvas.addEventListener('touchcancel', e => TOUCH.end(e), { passive: false });
 
 // text input on touch devices: the native prompt brings up the on-screen keyboard
@@ -3561,27 +3625,67 @@ const AI = {
    ===================================================================== */
 const CAMERA = {
   x: 0, y: 0, free: false, shakeAmt: 0, sx: 0, sy: 0,
+  z: 1,            // zoom: view units per world pixel (always 1 on desktop)
+  userZ: null,     // zoom chosen by pinching; kept until the next turn or ◎
+  get vw() { return CONFIG.VIEW_W / this.z; },   // visible part of the world
+  get vh() { return CONFIG.VIEW_H / this.z; },
   setFree() { this.free = true; },
   follow() { this.free = false; },
-  clampPos() {
-    const t = GAME.terrain, ww = t ? t.w : CONFIG.WORLD_W, wh = t ? t.h : CONFIG.WORLD_H;
-    this.x = clamp(this.x, 0, Math.max(0, ww - CONFIG.VIEW_W));
-    this.y = clamp(this.y, -260, wh - CONFIG.VIEW_H);
+  reset() { this.free = false; this.userZ = null; },
+  toWorld(px, py) { return { x: px / this.z + this.x, y: py / this.z + this.y }; },
+  toScreen(wx, wy) { return { x: (wx - this.x) * this.z, y: (wy - this.y) * this.z }; },
+  labelScale() { return clamp(this.z, 0.8, 1.15) / this.z; },   // keeps names and bars readable at any zoom
+  world() { const t = GAME.terrain; return { w: t ? t.w : CONFIG.WORLD_W, h: t ? t.h : CONFIG.WORLD_H }; },
+  minZ() { const w = this.world(); return clamp(Math.min(CONFIG.VIEW_W / w.w, CONFIG.VIEW_H / w.h), 0.2, 1); },
+  // screen height at which the camera target sits (on phones: the middle of the area the thumbs leave free)
+  anchorY() {
+    if (!LAYOUT.mobile) return CONFIG.VIEW_H / 2 + 40;
+    const h = LAYOUT.hud(); return (h.msgY + h.bottom - 44 - h.controlsH) / 2;
   },
-  snapTo(px, py) { this.x = px - CONFIG.VIEW_W / 2; this.y = py - CONFIG.VIEW_H / 2; this.clampPos(); },
+  // automatic zoom: close to the dev during a turn, wider while something is flying
+  autoZ() {
+    if (!LAYOUT.mobile) return 1;
+    const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H, near = clamp(Math.min(W, H) / 210, 1.4, 2.4), wide = clamp(Math.min(W / 600, H / 400), 0.6, 1.3);
+    const d = GAME.active, action = GAME.state === 'flight' || GAME.state === 'settle' || GAME.state === 'over' || (GAME.state !== 'retreat' && GAME.projectiles.length > 0);
+    if (action) return this.userZ ? Math.min(this.userZ, wide) : wide;
+    return this.userZ || (d && (d.rope || d.jet) ? Math.sqrt(near * wide) : near);
+  },
+  clampPos() {
+    const { w, h } = this.world(), vw = this.vw, vh = this.vh;
+    const side = LAYOUT.mobile ? 80 / this.z : 0, below = LAYOUT.mobile ? (LAYOUT.hud().controlsH + 40) / this.z : 0;
+    this.x = vw >= w + 2 * side ? (w - vw) / 2 : clamp(this.x, -side, Math.max(-side, w + side - vw));
+    const maxY = h + below - vh;
+    this.y = maxY < -260 ? maxY : clamp(this.y, -260, maxY);
+  },
+  setZoom(z, px, py) {   // change the zoom, the world point under (px, py) stays where it is
+    const p = this.toWorld(px, py); this.z = z; this.x = p.x - px / z; this.y = p.y - py / z;
+  },
+  pinch(from, to, factor) {
+    const p = this.toWorld(from.x, from.y);
+    this.setFree(); this.z = this.userZ = clamp(this.z * factor, this.minZ(), 4);
+    this.x = p.x - to.x / this.z; this.y = p.y - to.y / this.z; this.clampPos();
+  },
+  snapTo(px, py) {   // start of a match; phones see the whole map first, then the camera moves in
+    this.userZ = null; this.z = LAYOUT.mobile ? this.minZ() : 1;
+    this.x = px - this.vw / 2; this.y = py - this.vh / 2; this.clampPos();
+  },
   update(target) {
     const m = INPUT.mouse;
     // edge scrolling with the mouse (only while hovering and recently moved)
-    if (m.inside && !m.dragging && performance.now() - m.moved < 4000) {
+    if (!LAYOUT.mobile && m.inside && !m.dragging && performance.now() - m.moved < 4000) {
       const E = 18, S = 12;
       let dx = 0, dy = 0;
       if (m.x < E) dx = -S; else if (m.x > CONFIG.VIEW_W - E) dx = S;
       if (m.y < E) dy = -S; else if (m.y > CONFIG.VIEW_H - E) dy = S;
       if (dx || dy) { this.setFree(); this.x += dx; this.y += dy; }
     }
-    if (!this.free && target) {
-      const tx = target.x - CONFIG.VIEW_W / 2, ty = target.y - CONFIG.VIEW_H / 2 - 40;
-      this.x = lerp(this.x, tx, 0.1); this.y = lerp(this.y, ty, 0.1);
+    if (!this.free) {
+      const z = this.autoZ(), ay = this.anchorY();
+      if (z !== this.z) this.setZoom(Math.abs(z / this.z - 1) < 0.004 ? z : this.z * Math.pow(z / this.z, 0.07), CONFIG.VIEW_W / 2, ay);
+      if (target) {
+        const k = LAYOUT.mobile && GAME.state === 'flight' ? 0.16 : 0.1;   // small screens need to keep up with fast shots
+        this.x = lerp(this.x, target.x - this.vw / 2, k); this.y = lerp(this.y, target.y - ay / this.z, k);
+      }
     }
     this.clampPos();
     if (this.shakeAmt > 0.1 && CONFIG.SCREENSHAKE) {
@@ -3607,13 +3711,72 @@ const UI = {
     g.strokeStyle = 'rgba(120,255,160,0.35)'; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
   },
 
+  // ---- helpers for small screens (monospace: a glyph is 0.602 em wide) ----
+  fit(s, w, size, min = 9) { return clamp(Math.floor(w / (Math.max(1, s.length) * 0.602) * 2) / 2, min, size); },
+  fitText(g, s, x, y, w, o = {}) {   // shrink to fit, cut off if still too long
+    const size = this.fit(s, w, o.size || 14, o.min || 9), n = Math.floor(w / (size * 0.602));
+    this.text(g, s.length > n ? s.slice(0, Math.max(1, n - 1)) + '…' : s, x, y, { shadow: false, ...o, size });
+  },
+  wrap(s, w, size) {
+    const n = Math.max(4, Math.floor(w / (size * 0.602))), out = [];
+    let line = '';
+    for (let wd of s.split(' ')) {
+      while (wd.length > n) { if (line) { out.push(line); line = ''; } out.push(wd.slice(0, n)); wd = wd.slice(n); }
+      if (line && line.length + 1 + wd.length > n) { out.push(line); line = wd; } else line = line ? line + ' ' + wd : wd;
+    }
+    if (line) out.push(line);
+    return out;
+  },
+  // fit into one line, or into two if that would get tiny; y = baseline of a single line
+  fitText2(g, s, x, y, w, o) {
+    const two = this.fit(s, w, o.size) < 12 && s.includes(' ') ? this.wrap(s, w, 12) : [];
+    if (two.length === 2) two.forEach((l, i) => this.fitText(g, l, x, y - 7 + i * 14, w, { ...o, size: 12 })); else this.fitText(g, s, x, y, w, o);
+  },
+  // descriptions written for the keyboard, reworded for touch
+  touchText(s) {
+    return [[/^←\/→ /, '‹ › '], [' R: neuer Zufallsseed.', ''], [' (Taste R)', ''], ['Enter: Seed eintippen', 'Antippen: Seed eintippen'], ['Enter: neuen Namen tippen, Enter speichert.', 'Antippen: neuen Namen eingeben.'],
+      ['(Tasten 1–5)', '(Knopf „3s“)'], ['Leertaste oder Klick', 'FEUER'], ['Leertaste/Enter', 'FEUER oder SPRUNG'], [/Leertaste/g, 'FEUER'], ['Klick auf einen freien Zielpunkt', 'Freien Zielpunkt antippen'],
+      [/per (Mausk|K)lick/, 'antippen'], ['Klick:', 'Antippen:'], ['anklicken', 'antippen'], [/←\/→/g, '◀/▶'], [/↑\/↓/g, '▲/▼'], ['↑', '▲']].reduce((t, [a, b]) => t.replace(a, b), s);
+  },
+  modePanel(g, title, color, line) {   // status of a special mode
+    if (!LAYOUT.mobile) {
+      this.panel(g, 772, 10, 388, 48);
+      this.text(g, title, 782, 28, { size: 13, color, shadow: false, bold: true }); this.text(g, line, 782, 47, { size: 12, color: '#ccc', shadow: false });
+      return;
+    }
+    const h = LAYOUT.hud(), w = Math.min(360, CONFIG.VIEW_W - 16), x = CONFIG.VIEW_W / 2 - w / 2;
+    this.panel(g, x, h.msgY, w, 34);
+    this.fitText(g, title, x + 8, h.msgY + 14, w - 16, { size: 12, color, bold: true }); this.fitText(g, line, x + 8, h.msgY + 28, w - 16, { size: 11, color: '#ccc' });
+  },
+
   // world-space overlays: name, nerves bar, bubbles, crosshair, power bar
   drawDevOverlay(g, d, isActive) {
     if (d.dead) {
       if (d.grave) this.text(g, 'RIP ' + d.name, d.grave.x, d.grave.y - 20, { size: 10, color: '#999', align: 'center' });
       return;
     }
-    const x = Math.round(d.x), top = Math.round(d.y) - DEV_H;
+    const x = Math.round(d.x), top = Math.round(d.y) - DEV_H, k = CAMERA.labelScale(), q = Math.max(1, k);
+    const label = fn => { if (k === 1) { fn(); return; } g.save(); g.translate(x, top); g.scale(k, k); g.translate(-x, -top); fn(); g.restore(); };
+    label(() => this.drawDevLabel(g, d, isActive, x, top));
+    if (d.jet) { g.fillStyle = '#000'; g.fillRect(x - 13, top - 7, 3, 16); g.fillStyle = '#c08a4a'; const fh = Math.round(14 * d.jet.fuel / 420); g.fillRect(x - 12, top + 8 - fh, 1, fh); }
+    if (isActive && GAME.canFire() && GAME.weapon().aim && !d.rope) {
+      const a = d.aimVec(), cx = Math.round(d.x + a.x * 62 * q), cy = Math.round(d.y - 8 + a.y * 62 * q);
+      g.strokeStyle = '#ff3b3b'; g.lineWidth = 2 * q;
+      g.beginPath(); g.arc(cx, cy, 6 * q, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = '#ff3b3b'; g.fillRect(cx - q, cy - q, 2 * q, 2 * q);
+      if (GAME.charging) {
+        // power wedge
+        for (let i = 0; i < 14; i++) {
+          const t = i / 14; if (t > GAME.power) break;
+          g.fillStyle = `hsl(${60 - t * 60},100%,55%)`;
+          const r = (18 + t * 56) * q, s = (2 + t * 5) * q;
+          g.fillRect(Math.round(d.x + a.x * r - s / 2), Math.round(d.y - 8 + a.y * r - s / 2), s, s);
+        }
+      }
+    }
+    if (d.bubble) label(() => this.bubble(g, x, top - 26, d.bubble.text));
+  },
+  drawDevLabel(g, d, isActive, x, top) {
     this.text(g, d.name, x, top - 18, { size: 11, color: d.team.color, align: 'center' });
     if (d.poison) this.text(g, '<<<', x + 24, top - 7, { size: 9, color: '#9be564', bold: true, shadow: false });
     if (d.pip) this.text(g, 'HR', x - 26, top - 7, { size: 9, color: '#ff5b5b', bold: true, shadow: false });
@@ -3628,25 +3791,6 @@ const UI = {
       g.fillStyle = '#fff'; const by = top - 34 + Math.sin(GAME.tick / 8) * 2;
       g.fillRect(x - 3, by, 7, 2); g.fillRect(x - 2, by + 2, 5, 1); g.fillRect(x - 1, by + 3, 3, 1);
     }
-    if (d.jet) { g.fillStyle = '#000'; g.fillRect(x - 13, top - 7, 3, 16); g.fillStyle = '#c08a4a'; const fh = Math.round(14 * d.jet.fuel / 420); g.fillRect(x - 12, top + 8 - fh, 1, fh); }
-    if (isActive && GAME.canFire() && GAME.weapon().aim && !d.rope) {
-      const a = d.aimVec(), cx = Math.round(d.x + a.x * 62), cy = Math.round(d.y - 8 + a.y * 62);
-      g.strokeStyle = '#ff3b3b'; g.lineWidth = 2;
-      g.beginPath(); g.arc(cx, cy, 6, 0, Math.PI * 2); g.stroke();
-      g.fillStyle = '#ff3b3b'; g.fillRect(cx - 1, cy - 1, 2, 2);
-      if (GAME.charging) {
-        // power wedge
-        const p = GAME.power, len = 18 + p * 56;
-        for (let i = 0; i < 14; i++) {
-          const t = i / 14; if (t > p) break;
-          g.fillStyle = `hsl(${60 - t * 60},100%,55%)`;
-          const r = 18 + t * 56, s = 2 + t * 5;
-          g.fillRect(Math.round(d.x + a.x * r - s / 2), Math.round(d.y - 8 + a.y * r - s / 2), s, s);
-        }
-        void len;
-      }
-    }
-    if (d.bubble) this.bubble(g, x, top - 26, d.bubble.text);
   },
   bubble(g, x, y, s) {
     g.font = `12px ${CONFIG.FONT_MONO}`;
@@ -3656,7 +3800,80 @@ const UI = {
     g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s, x, by + h / 2 + 1);
   },
 
+  weaponHint: null,   // { key, until }: description of the weapon just picked (touch only, there is no hover)
+  drawHUDMobile(g) {
+    const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H, M = GAME.match, h = LAYOUT.hud(), over = GAME.state === 'over', I = LAYOUT.inset;
+    if (over) { this.drawPostmortem(g); return; }
+    const d = GAME.activeDev(), retreat = GAME.state === 'retreat', frozen = GAME.state === 'flight' || GAME.state === 'settle';
+    // timer
+    const secs = Math.ceil(Math.max(0, GAME.timer) / CONFIG.TICK_HZ), urgent = !retreat && secs <= 5 && GAME.state === 'turn', T = h.timer;
+    this.panel(g, T.x, T.y, T.w, T.h);
+    this.text(g, retreat ? 'RÜCKZUG' : 'STANDUP', T.x + T.w / 2, T.y + 11, { size: 9, align: 'center', color: '#aaa', shadow: false });
+    this.text(g, frozen ? '--' : secs > 999 ? '∞' : String(secs), T.x + T.w / 2, T.y + 34, { size: 22, align: 'center', bold: true, shadow: false, color: urgent ? ((GAME.tick >> 3) & 1 ? '#ff4040' : '#fff') : retreat ? '#ffd23f' : '#fff' });
+    // Klimaanlage + round
+    const A = h.wind, wind = GAME.wind, mid = A.x + A.w / 2, len = Math.round(Math.abs(wind) * (A.w / 2 - 6));
+    this.panel(g, A.x, A.y, A.w, A.h); g.fillStyle = '#555'; g.fillRect(mid, A.y + 3, 1, A.h - 6);
+    for (let i = 0; i < len; i += 4) { g.fillStyle = ((i + (GAME.tick >> 1) * Math.sign(wind)) >> 2) & 1 ? '#9fd8ff' : '#4f8cff'; g.fillRect(wind > 0 ? mid + 2 + i : mid - 4 - i, A.y + 6, 3, A.h - 12); }
+    if (wind === 0) this.text(g, 'Klima aus', mid, A.y + 14, { size: 10, align: 'center', color: '#888', shadow: false });
+    const dl = GAME.deadline ? 'DEADLINE!' : M.deadlineRound >= 999 ? '' : ` · Deadline in ${M.deadlineRound - GAME.round + 1}`;
+    if (!GAME.mode) this.fitText(g, GAME.deadline ? dl : `R${GAME.round}${dl}`, h.round.x, h.round.y, LAYOUT.portrait ? W - h.round.x - 8 : h.teams.x - h.round.x - 6, { size: 11, min: 8, color: GAME.deadline ? '#ff6b6b' : '#c9d1d9', shadow: true });
+    // team nerve bars
+    const E = h.teams, th = GAME.teams.length > 3 ? 11 : 14, nameW = Math.min(84, E.w * 0.45);
+    this.panel(g, E.x, E.y, E.w, GAME.teams.length * th + 6);
+    GAME.teams.forEach((tm, i) => {
+      const tot = tm.devs.reduce((a, dv) => a + (dv.dead ? 0 : Math.max(0, dv.displayNerves)), 0), max = tm.devs.length * CONFIG.START_NERVES;
+      const y = E.y + 3 + i * th, bw = E.w - nameW - 10;
+      this.fitText(g, (GAME.turnTeam === i ? '>' : ' ') + tm.def.name + (tm.ai ? '*' : ''), E.x + 4, y + th - 4, nameW, { size: 10, min: 8, color: tm.alive ? tm.def.color : '#666' });
+      g.fillStyle = '#222'; g.fillRect(E.x + nameW + 6, y + 2, bw, th - 4);
+      g.fillStyle = tm.def.color; g.fillRect(E.x + nameW + 6, y + 2, Math.max(tm.alive ? 3 : 0, Math.round(bw * clamp(tot / max, 0, 1))), th - 4);
+    });
+    // active dev + weapon
+    const atm = GAME.activeTeam(), human = atm && !atm.ai;
+    const bh = 38, by = h.bottom - bh - (LAYOUT.portrait && human ? h.controlsH - 14 : 0), N = h.info;
+    if (d) {
+      const w = GAME.weapon(), am = GAME.ammoOf(atm, w);
+      let extra = w.fuse ? ` · ${GAME.fuse}s` : w.shots > 1 ? ` · ${Math.min(GAME.shotsFired + 1, w.shots)}/${w.shots}` : '';
+      if (w.rotate) extra = ` · ${((Math.round(GAME.girderAngle * 180 / Math.PI) % 180) + 180) % 180}°`;
+      this.panel(g, N.x, by, N.w, bh); g.drawImage(weaponIcon(w.key), Math.round(N.x + 6), Math.round(by + 7));
+      this.fitText(g, `${d.name} [${d.team.name}${atm && atm.ai ? ' · KI' : ''}] ${Math.max(0, Math.round(d.nerves))} Nerven`, N.x + 36, by + 16, N.w - 42, { size: 13, min: 8, color: d.team.color, bold: true });
+      this.fitText(g, `${w.name} [${am === Infinity ? '∞' : am}]${extra}`, N.x + 36, by + 31, N.w - 42, { size: 12, min: 8, color: '#ddd' });
+    }
+    // hints above it: weapon description > free camera > gestures
+    const wh = this.weaponHint, wOk = wh && human && atm.weapon === wh.key && GAME.tick < wh.until && wh.until - GAME.tick <= 300;
+    const hint = wOk ? this.touchText(WEAPONS[wh.key].desc) : !human || GAME.menuOpen ? null : CAMERA.free ? '◎ oben links: zurück zu deinem Dev' : !TOUCH.hintDone && GAME.state === 'turn' ? 'Zwei Finger: zoomen · Wischen: umsehen' : null;
+    if (hint) {
+      const lines = this.wrap(hint, N.w - 12, 11), lh = lines.length * 14 + 6;
+      this.panel(g, N.x, by - lh - 4, N.w, lh, 0.8);
+      lines.forEach((l, i) => this.text(g, l, N.x + 6, by - lh + 9 + i * 14, { size: 11, color: wOk ? '#c9d1d9' : '#ffd23f', shadow: false }));
+    }
+    // announcements and banners
+    let my = h.msgY;
+    if (GAME.mode && GAME.mode.hud && GAME.mstate) { GAME.mode.hud(g, GAME); my += 40; }
+    const mw = Math.min(440, W - I.l - I.r - 16), mx = W / 2 - mw / 2, an = !LAYOUT.portrait && GAME.banners.length ? null : GAME.announce;   // little height in landscape: one message at a time
+    if (an) {
+      const shown = an.text.slice(0, Math.floor(an.t / 2)), ah = an.sub ? 36 : 22;
+      this.panel(g, mx, my, mw, ah, 0.85);
+      this.text(g, '> ' + shown + (shown.length < an.text.length && (GAME.tick >> 4) & 1 ? '█' : ''), mx + 8, my + 15, { size: this.fit('> ' + an.text, mw - 16, 13), color: '#7dffa8', shadow: false });
+      if (an.sub && shown.length === an.text.length) this.fitText(g, an.sub, mx + 8, my + 30, mw - 16, { size: 11, min: 8, color: '#bbb' });
+      my += ah + 4;
+    }
+    const b = GAME.banners[0];
+    if (b) {
+      const lines = this.wrap(b.text, mw - 16, 13);
+      g.globalAlpha = clamp(b.ticks / 20, 0, 1); this.panel(g, mx, my, mw, lines.length * 16 + 8, 0.85);
+      lines.forEach((l, i) => this.text(g, l, W / 2, my + 17 + i * 16, { size: 13, align: 'center', color: b.color || '#ff8a8a', bold: true, shadow: false }));
+      g.globalAlpha = 1;
+    }
+    if (GAME.menuOpen) this.drawWeaponMenu(g);
+    if (GAME.paused) {
+      g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(0, 0, W, H);
+      this.fitText(g, '|| PAUSE', W / 2, H / 2 - 30, W - 24, { size: 22, align: 'center', color: '#fff', bold: true });
+      this.fitText(g, '"Bin kurz im Meeting." MENÜ verlässt das Match.', W / 2, H / 2 - 4, W - 24, { size: 13, align: 'center', color: '#aaa' });
+    }
+  },
+
   drawHUD(g) {
+    if (LAYOUT.mobile) { this.drawHUDMobile(g); return; }
     const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H, M = GAME.match;
     // top-left: build info + round
     this.panel(g, 10, 10, 480, 44);
@@ -3710,7 +3927,7 @@ const UI = {
       g.fillStyle = tm.def.color; g.fillRect(tx + 110, yy + 2, Math.max(tm.alive ? 3 : 0, Math.round(bw * clamp(tot / max, 0, 1))), 10);
     });
     // help
-    if (this.showHelp && !TOUCH.active) {
+    if (this.showHelp) {
       const lines = [
         '←/→ laufen   Enter Sprung   Backspace Salto',
         '↑/↓ zielen   Leertaste: feuern (halten = Kraft)',
@@ -3745,45 +3962,57 @@ const UI = {
     if (GAME.paused) {
       g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(0, 0, W, H);
       this.text(g, '|| PAUSE – "Bin kurz im Meeting"', W / 2, H / 2, { size: 22, align: 'center', color: '#fff', bold: true });
-      this.text(g, TOUCH.active ? '▶ oben links: weiter   MENÜ: zurück ins Hauptmenü (Match verlassen)' : 'P: weiter   Q: zurück ins Hauptmenü (Match verlassen)', W / 2, H / 2 + 28, { size: 14, align: 'center', color: '#aaa' });
+      this.text(g, 'P: weiter   Q: zurück ins Hauptmenü (Match verlassen)', W / 2, H / 2 + 28, { size: 14, align: 'center', color: '#aaa' });
     }
   },
 
   // ---- weapon menu (grid) ----
   menuGeom() {
+    if (LAYOUT.mobile) {   // as many columns as fit, centered, description below
+      const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H, I = LAYOUT.inset, gap = 4, head = 40, foot = 58, n = WEAPON_GRID.reduce((a, r) => a + r.length, 0);
+      const aw = Math.min(W - I.l - I.r - 12, 820), ah = H - I.t - I.b - 12;
+      const cols = Math.max(5, Math.floor((aw - 16) / 58)), rows = Math.ceil(n / cols);
+      const tw = Math.floor((aw - 16) / cols) - gap, th = Math.min(52, Math.floor((ah - head - foot) / rows) - gap), h = head + rows * (th + gap) + foot;
+      return { x: I.l + (W - I.l - I.r - aw) / 2, y: I.t + 6 + (ah - h) / 2, w: aw, h, tw, th, gap, head, foot, cols };
+    }
     const tw = 64, th = 40, gap = 4, cols = 6;
     const w = cols * (tw + gap) + 16, h = WEAPON_GRID.length * (th + gap) + 74;
-    return { x: CONFIG.VIEW_W - w - 14, y: 60, w, h, tw, th, gap };
+    return { x: CONFIG.VIEW_W - w - 14, y: 60, w, h, tw, th, gap, head: 28, foot: 40, cols };
+  },
+  menuCells(m) {
+    let n = 0;
+    return WEAPON_GRID.flatMap((row, r) => row.map((key, c) => {
+      if (LAYOUT.mobile) { c = n % m.cols; r = Math.floor(n++ / m.cols); }
+      return { key, x: m.x + 8 + c * (m.tw + m.gap), y: m.y + m.head + r * (m.th + m.gap) };
+    }));
   },
   menuHit(px, py) {
     const m = this.menuGeom();
     if (px < m.x || px > m.x + m.w || py < m.y || py > m.y + m.h) return 'outside';
-    for (let r = 0; r < WEAPON_GRID.length; r++) for (let c = 0; c < WEAPON_GRID[r].length; c++) {
-      const tx = m.x + 8 + c * (m.tw + m.gap), ty = m.y + 28 + r * (m.th + m.gap);
-      if (px >= tx && px < tx + m.tw && py >= ty && py < ty + m.th) return WEAPON_GRID[r][c];
-    }
-    return null;
+    const c = this.menuCells(m).find(c => px >= c.x && px < c.x + m.tw && py >= c.y && py < c.y + m.th);
+    return c ? c.key : null;
   },
   drawWeaponMenu(g) {
-    const m = this.menuGeom(), tm = GAME.activeTeam(), mouse = INPUT.mouse;
-    this.panel(g, m.x, m.y, m.w, m.h, 0.92);
-    this.text(g, '> ls ./waffen/', m.x + 10, m.y + 19, { size: 13, color: '#7dffa8', shadow: false });
+    const m = this.menuGeom(), tm = GAME.activeTeam(), mouse = INPUT.mouse, S = LAYOUT.mobile;
+    this.panel(g, m.x, m.y, m.w, m.h, S ? 0.96 : 0.92);
+    this.text(g, '> ls ./waffen/', m.x + 10, m.y + (S ? 25 : 19), { size: 13, color: '#7dffa8', shadow: false });
     let hoverKey = WEAPON_GRID[GAME.menuCursor.r][GAME.menuCursor.c];
-    const mh = this.menuHit(mouse.x, mouse.y);
+    const mh = S && !TOUCH.fingers.size ? null : this.menuHit(mouse.x, mouse.y);
     if (mh && mh !== 'outside') hoverKey = mh;
-    WEAPON_GRID.forEach((row, r) => row.forEach((key, c) => {
-      const w = WEAPONS[key], tx = m.x + 8 + c * (m.tw + m.gap), ty = m.y + 28 + r * (m.th + m.gap);
+    for (const { key, x: tx, y: ty } of this.menuCells(m)) {
+      const w = WEAPONS[key];
       const am = GAME.ammoOf(tm, w), off = am <= 0;
       g.fillStyle = key === hoverKey ? '#2a3a2e' : '#151a24'; g.fillRect(tx, ty, m.tw, m.th);
       g.fillStyle = off ? '#333' : w.color; g.fillRect(tx, ty, m.tw, 3);
       if (key === tm.weapon) { g.strokeStyle = '#7dffa8'; g.lineWidth = 2; g.strokeRect(tx + 1, ty + 1, m.tw - 2, m.th - 2); }
-      g.globalAlpha = off ? 0.25 : 1; g.drawImage(weaponIcon(key), tx + (m.tw - 24) / 2, ty + 5); g.globalAlpha = 1;
+      g.globalAlpha = off ? 0.25 : 1; g.drawImage(weaponIcon(key), Math.round(tx + (m.tw - 24) / 2), Math.round(ty + 5 + (m.th - 40) / 3)); g.globalAlpha = 1;
       this.text(g, w.abbr, tx + 4, ty + m.th - 4, { size: 9, color: off ? '#555' : '#9aa4ad', shadow: false });
       this.text(g, am === Infinity ? '∞' : String(am), tx + m.tw - 5, ty + m.th - 5, { size: 10, align: 'right', color: off ? '#555' : '#9fd8ff', shadow: false });
-    }));
+    }
     const hw = WEAPONS[hoverKey];
-    const by = m.y + m.h - 40;
+    const by = m.y + m.h - m.foot + (S ? 10 : 0);
     this.text(g, `${hw.name}  (${hw.origin})`, m.x + 10, by + 4, { size: 12, color: hw.color, bold: true, shadow: false });
+    if (S) { this.wrap(this.touchText(hw.desc), m.w - 20, 11).slice(0, 2).forEach((l, i) => this.text(g, l, m.x + 10, by + 20 + i * 14, { size: 11, color: '#bbb', shadow: false })); return; }
     g.font = `11px ${CONFIG.FONT_MONO}`;
     const words = hw.desc.split(' '); let line = '', ly = by + 20;
     for (const wd of words) { if (g.measureText(line + wd).width > m.w - 20) { this.text(g, line, m.x + 10, ly, { size: 11, color: '#bbb', shadow: false }); line = ''; ly += 13; } line += wd + ' '; }
@@ -3794,7 +4023,7 @@ const UI = {
   drawTargeting(g) {
     const w = GAME.weapon(), d = GAME.active;
     if (!d || !GAME.canFire(w) || w.mode !== 'target' || !INPUT.mouse.inside) return;
-    const mx = Math.round(INPUT.mouse.x + CAMERA.x), my = Math.round(INPUT.mouse.y + CAMERA.y);
+    const mp = CAMERA.toWorld(INPUT.mouse.x, INPUT.mouse.y), mx = Math.round(mp.x), my = Math.round(mp.y);
     if (w.key === 'workaround') {
       g.save(); g.translate(mx, my); g.rotate(GAME.girderAngle);
       g.fillStyle = 'rgba(154,166,178,0.55)'; g.fillRect(-36, -4, 72, 8); g.restore();
@@ -3806,28 +4035,51 @@ const UI = {
     if (w.key === 'homeoffice') { g.strokeStyle = 'rgba(63,224,224,0.7)'; g.strokeRect(mx - 5.5, my - 8.5, 10, 17); }
   },
 
+  // report card for small screens: wraps its lines, scrolls with a finger
+  reportScroll: 0,
+  drawReport(g, lines, accent) {
+    const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H, I = LAYOUT.inset, P = LAYOUT.portrait;
+    const x = I.l + 8, y = I.t + 8, w = W - I.l - I.r - 16 - (P ? 0 : 92), rows = [];
+    let ch = 14;
+    for (const l of lines) {
+      if (l.space) { ch += l.space; continue; }
+      const size = Math.min(l.size || 14, 17), ind = l.indent ? 6 : 0;
+      for (const s of this.wrap(l.s.replace(/\s{2,}/g, ' '), w - 24 - ind, size)) { rows.push({ s, x: ind, y: ch + size, size, color: l.color || '#2a2a33', bold: !!l.bold }); ch += size + 5; }
+      ch += l.gap > 8 ? 8 : 2;
+    }
+    ch += 10;
+    const h = Math.min(ch, H - I.t - I.b - 16 - (P ? 86 : 0));
+    this.reportScroll = clamp(this.reportScroll, 0, Math.max(0, ch - h));
+    g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(0, 0, W, H);
+    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+    g.fillStyle = '#f4f1e8'; g.fillRect(x, y, w, h);
+    for (const r of rows) this.text(g, r.s, x + 12 + r.x, y + r.y - this.reportScroll, { size: r.size, color: r.color, bold: r.bold, shadow: false });
+    g.fillStyle = accent; g.fillRect(x, y, w, 5);
+    if (ch > h) { g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(x + w - 5, y + 5, 5, h - 5); g.fillStyle = '#8a8478'; g.fillRect(x + w - 5, y + 5 + (h - 5) * this.reportScroll / ch, 5, (h - 5) * h / ch); }
+    g.restore();
+  },
+
   // Postmortem report (victory screen)
   drawPostmortem(g) {
     const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H, r = GAME.result;
     if (!r) return;
     const extra = r.mission ? r.mission : r.points ? { ok: true, text: r.points } : null;
     const banner = () => { if (!extra) return; this.panel(g, W / 2 - 380, 26, 760, 40, 0.95); this.text(g, extra.text, W / 2, 52, { size: 16, align: 'center', bold: true, color: extra.ok ? '#7dffa8' : '#ff8a8a', shadow: false }); };
+    const head = extra ? [{ s: extra.text, size: 14, bold: true, color: extra.ok ? '#1a7a30' : '#b3122e', gap: 14 }] : [];
+    if (r.mode && LAYOUT.mobile) { this.drawReport(g, [...head, { s: r.title, size: 17, bold: true, gap: 14 }, ...r.lines.map(s => ({ s, size: 15 }))], '#4f8cff'); return; }
     if (r.mode) {   // result card of a special mode
       g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(0, 0, W, H);
       const pw = 560, ph = 260, px = W / 2 - pw / 2, py = H / 2 - ph / 2;
       g.fillStyle = '#f4f1e8'; g.fillRect(px, py, pw, ph); g.fillStyle = '#4f8cff'; g.fillRect(px, py, pw, 6);
       this.text(g, r.title, px + 30, py + 44, { size: 22, bold: true, color: '#2a2a33', shadow: false });
       r.lines.forEach((l, i) => this.text(g, l, px + 30, py + 90 + i * 30, { size: 16, color: '#2a2a33', shadow: false }));
-      this.text(g, TOUCH.active ? 'REMATCH: nochmal    NEUE MAP    MENÜ' : '[Enter] nochmal    [R] neue Map    [M] Hauptmenü', px + 30, py + ph - 24, { size: 13, color: '#1a7a30', bold: true, shadow: false });
+      this.text(g, '[Enter] nochmal    [R] neue Map    [M] Hauptmenü', px + 30, py + ph - 24, { size: 13, color: '#1a7a30', bold: true, shadow: false });
       banner();
       return;
     }
     const pw = 760, ph = 560, px = W / 2 - pw / 2, py = H / 2 - ph / 2;
-    g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(0, 0, W, H);
-    g.fillStyle = '#f4f1e8'; g.fillRect(px, py, pw, ph);
-    g.fillStyle = '#d94a4a'; g.fillRect(px, py, pw, 6);
-    let y = py + 40;
-    const L = (s, o = {}) => { this.text(g, s, px + 30 + (o.indent || 0), y, { size: o.size || 14, color: o.color || '#2a2a33', bold: !!o.bold, shadow: false }); y += (o.size || 14) + (o.gap ?? 8); };
+    const lines = [];
+    const L = (s, o = {}) => lines.push({ s, ...o });
     L(`POSTMORTEM-BERICHT  #INC-${String(GAME.seed % 10000).padStart(4, '0')}`, { size: 22, bold: true, color: '#111' });
     const mins = Math.floor(GAME.matchTicks / 3600), secs = Math.floor(GAME.matchTicks / 60) % 60;
     L(`Status: Resolved (durch Eliminierung) · Dauer: ${GAME.round} Runden, ${mins}:${String(secs).padStart(2, '0')} min · Blameless: nein`, { size: 12, color: '#666', gap: 14 });
@@ -3842,7 +4094,7 @@ const UI = {
     const ev = GAME.events.slice(-5);
     if (!ev.length) L('- keine Verluste. Verdächtig.', { size: 12, indent: 10, gap: 5 });
     for (const e of ev) L(`- Runde ${e.round}: ${e.text}`, { size: 12, indent: 10, gap: 5 });
-    y += 8;
+    lines.push({ space: 8 });
     L('Kennzahlen', { bold: true });
     const K = (s) => L(s, { size: 12, indent: 10, gap: 5 });
     K(`MVP: ${r.best ? `${r.best.name} (${r.best.stats.kills} Kills, ${r.best.stats.dmg} Nerven Schaden)` : '-'}`);
@@ -3850,12 +4102,21 @@ const UI = {
     K(`Peinlichster Selbstabschuss: ${r.selfie ? `${r.selfie.name} (${r.selfie.stats.self} Nerven an sich selbst)` : 'keiner. Respekt.'}`);
     K(`Häufigstes Ziel von /dev/null: ${r.devnull ? `Team ${r.devnull.team} (${r.devnull.n}x)` : '-'}`);
     K(`Abgefeuerte Aktionen: ${r.shots}`);
-    y += 8;
+    lines.push({ space: 8 });
     L('Action Items', { bold: true });
     for (const a of r.actions) L(`[ ] ${a}`, { size: 12, indent: 10, gap: 5 });
+    if (LAYOUT.mobile) { this.drawReport(g, [...head, ...lines, { space: 8 }, { s: 'Fazit: ' + r.quote, size: 12, color: '#444' }], '#d94a4a'); return; }
+    g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#f4f1e8'; g.fillRect(px, py, pw, ph);
+    g.fillStyle = '#d94a4a'; g.fillRect(px, py, pw, 6);
+    let y = py + 40;
+    for (const o of lines) {
+      if (o.space) { y += o.space; continue; }
+      this.text(g, o.s, px + 30 + (o.indent || 0), y, { size: o.size || 14, color: o.color || '#2a2a33', bold: !!o.bold, shadow: false }); y += (o.size || 14) + (o.gap ?? 8);
+    }
     y = py + ph - 22;
     this.text(g, 'Fazit: ' + r.quote, px + 30, y - 22, { size: 12, color: '#444', shadow: false });
-    this.text(g, TOUCH.active ? 'REMATCH: gleiche Map    NEUE MAP    MENÜ: Hauptmenü' : '[Enter] Rematch, gleiche Map    [R] neue Map    [M] Hauptmenü', px + 30, y, { size: 13, color: '#1a7a30', bold: true, shadow: false });
+    this.text(g, '[Enter] Rematch, gleiche Map    [R] neue Map    [M] Hauptmenü', px + 30, y, { size: 13, color: '#1a7a30', bold: true, shadow: false });
     banner();
   },
 };
@@ -3955,7 +4216,7 @@ const MENUS = {
 
   open(screen) {
     if (this.screen === 'main') this.mainSel = this.sel;
-    this.screen = screen; this.sel = screen === 'main' ? (this.mainSel || 0) : 0; this.scroll = 0; this.edit = null; this.msg = null; AUDIO.blip(1.3);
+    this.screen = screen; this.sel = screen === 'main' ? (this.mainSel || 0) : 0; this.scroll = 0; this.edit = null; this.msg = null; this.my = 0; this.fling = 0; AUDIO.blip(1.3);
   },
   toMain() { APP.screen = 'menu'; this.open('main'); AUDIO.chargeStop(); },
 
@@ -4023,7 +4284,7 @@ const MENUS = {
       case 'main': return [
         { label: 'start --quick', desc: 'Schnelles Match: 3 gegen 3 gegen die KI, kleine Map. Passt in einen Build.', act: () => this.startQuick() },
         { label: 'start --vs-ai', desc: 'Du gegen 1 bis 3 KI-Teams.', act: () => { this.newSetup('ai'); this.open('setup'); } },
-        { label: 'start --hotseat', desc: '2 bis 4 Spieler an einem Rechner. Tastatur weiterreichen.', act: () => { this.newSetup('hotseat'); this.open('setup'); } },
+        { label: 'start --hotseat', desc: TOUCH.active ? '2 bis 4 Spieler an einem Gerät. Handy weiterreichen.' : '2 bis 4 Spieler an einem Rechner. Tastatur weiterreichen.', act: () => { this.newSetup('hotseat'); this.open('setup'); } },
         { label: 'start --training', desc: 'Schießstand: alle Waffen unbegrenzt, Test-Dummies stehen immer wieder auf.', act: () => this.startMode('training') },
         { label: 'start --race', desc: 'LAN-Kabel-Rennen: mit dem Kabel durch 7 Checkpoints, Bestzeit pro Seed.', act: () => this.startMode('race') },
         { label: 'start --bodycount', desc: 'Body Count: ein Dev gegen immer größere Ticket-Wellen.', act: () => this.startMode('bodycount') },
@@ -4170,19 +4431,20 @@ const MENUS = {
     P.terrain.generate(S.seed >>> 0, P.theme, wo);
     P.key = key;
   },
-  renderPreview(g) {
-    const P = this.preview, y = 196;
-    let x = 790, w = 440;
+  renderPreview(g, box = { x: 790, y: 196, w: 440, h: 380 }) {
+    const P = this.preview;
+    let { x, y, w } = box;
     if (!P.terrain) return;
     const t = P.terrain, th = P.theme;
     let h = Math.round(w * t.h / t.w);
-    if (h > 380) { const k = 380 / h; h = 380; x += Math.round(w * (1 - k) / 2); w = Math.round(w * k); }
+    if (h > box.h) { const k = box.h / h; h = box.h; x += Math.round(w * (1 - k) / 2); w = Math.round(w * k); }
     const grad = g.createLinearGradient(0, y, 0, y + h); grad.addColorStop(0, th.wallTop); grad.addColorStop(1, th.wallBottom);
     g.fillStyle = grad; g.fillRect(x, y, w, h);
     g.imageSmoothingEnabled = true; g.drawImage(t.canvas, x, y, w, h); g.imageSmoothingEnabled = false;
     const dy = y + Math.round(t.devnullY * h / t.h);
     g.fillStyle = 'rgba(20,10,40,0.85)'; g.fillRect(x, dy, w, y + h - dy);
     g.strokeStyle = P.key === P.want ? '#7dffa8' : '#4a5a6a'; g.lineWidth = 1; g.strokeRect(x - 0.5, y - 0.5, w + 1, h + 1);
+    if (LAYOUT.mobile) return;
     UI.text(g, `${th.name} · ${WORLDGEN.label(t.world)}`, x, y + h + 18, { size: 13, color: '#9fd8ff', shadow: false });
     if (P.key !== P.want) UI.text(g, 'generiere …', x + w - 4, y + h + 18, { size: 12, align: 'right', color: '#ffd23f', shadow: false });
   },
@@ -4200,8 +4462,15 @@ const MENUS = {
   visible(i) { return i >= this.scroll && i < this.scroll + this.ROWS; },
   scrollBy(d) { const n = this.items().length; this.scroll = clamp(this.scroll + d, 0, Math.max(0, n - this.ROWS)); this.sel = clamp(this.sel, this.scroll, this.scroll + this.ROWS - 1); },
   previewDev() { if (!this._pdev) { this._pdev = new Dev('Vorschau', 'backend'); this._pdev.preview = true; this._pdev.grounded = true; } return this._pdev; },
-  renderShopPreview(g) {
+  renderShopPreview(g, box = null) {
     const d = this.previewDev(); d.bubble = d.bubble && d.bubble.ticks-- > 0 ? d.bubble : null;
+    if (box) {
+      const s = Math.min(4, box.h / 34), y = box.y + box.h - 14;
+      UI.panel(g, box.x, box.y, box.w, box.h, 0.9);
+      g.save(); g.translate(box.x + box.w * 0.32, y); g.scale(s, s); d.x = 0; d.y = 0; d.facing = 1; d.dead = false; d.draw(g, false); g.restore();
+      g.save(); g.translate(box.x + box.w * 0.7, y); g.scale(s * 0.8, s * 0.8); d.grave = { x: 0, y: 0, vy: 0 }; d.drawGrave(g); d.grave = null; g.restore();
+      return;
+    }
     UI.panel(g, 900, 200, 300, 300, 0.9);
     g.save(); g.translate(1000, 430); g.scale(5, 5); d.x = 0; d.y = 0; d.facing = 1; d.dead = false; d.draw(g, false); g.restore();
     g.save(); g.translate(1130, 430); g.scale(4, 4); const gv = SHOP.of(d, 'grave'); d.grave = { x: 0, y: 0, vy: 0 }; d.drawGrave(g); d.grave = null; g.restore();
@@ -4248,6 +4517,7 @@ const MENUS = {
     if ((I.wasPressed('Enter') || I.wasPressed('NumpadEnter') || I.wasPressed('Space')) && (cur.act || cur.right)) { (cur.act || cur.right)(); AUDIO.blip(1.4); }
     if (I.wasPressed('Backspace') && this.screen !== 'main') this.open(this.parentOf(this.screen));
     if ((this.screen === 'setup' || this.screen === 'world') && I.wasPressed('KeyR')) this.setup.seed = (Math.random() * 1e9) | 0;
+    if (LAYOUT.mobile) { this.updateMobile(items); return; }
     // mouse
     const m = I.mouse;
     if (m.inside) items.forEach((it, i) => { if (!this.visible(i)) return; const r = this.geom(i); if (m.x >= r.x && m.x < r.x + r.w && m.y >= r.y - 18 && m.y < r.y + 8 && performance.now() - m.moved < 50) this.sel = i; });
@@ -4265,6 +4535,107 @@ const MENUS = {
     }
   },
 
+  // ---- touch layout: big rows, one or two columns, scrolls with the finger; back and start buttons stay in place ----
+  my: 0, fling: 0,   // scroll position and momentum in view units
+  LOGO: ['█▀▄ █   ▄▀▄ █▄ ▄█ █▀▀   ▄▀▀ ▄▀▄ █▄ ▄█ █▀▀', '█▀▄ █   █▀█ █ ▀ █ █▀▀   █ ▄ █▀█ █ ▀ █ █▀▀', '▀▀  ▀▀▀ ▀ ▀ ▀   ▀ ▀▀▀    ▀▀ ▀ ▀ ▀   ▀ ▀▀▀'],
+  TITLES: { setup: 'match --setup', world: 'welt --generate', config: 'config', teams: 'teams --rename', stats: 'stats', missions: 'missions', shop: 'shop', schema: 'schema --edit', schemaAmmo: 'munition pro waffe' },
+  mobileLayout(items) {
+    const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H, I = LAYOUT.inset, P = LAYOUT.portrait, main = this.screen === 'main', inline = main || this.screen === 'missions';
+    const x = I.l + 12, w = W - I.l - I.r - 24, L = { x, w, main, inline, rows: [], back: null, cta: null, box: null, foot: null };
+    let top = I.t + (main ? (P ? 122 : 60) : 50), bottom = H - I.b - 6, lw = w;
+    if (!main) L.back = { x, y: I.t + 6, w: 84, h: 38 };
+    const accent = items.findIndex(it => it.accent);
+    if (accent >= 0) {
+      if (P) { bottom -= 50; L.cta = { i: accent, x, y: bottom + 2, w, h: 46 }; } else L.cta = { i: accent, x: x + w - 230, y: I.t + 6, w: 230, h: 38 };
+    }
+    if (!inline || this.msg) { bottom -= 36; L.foot = { x, y: bottom + 2, w, h: 32 }; }
+    if (this.screen === 'world' || this.screen === 'shop') {
+      if (P) { const h = this.screen === 'world' ? Math.min(200, w * 0.5) : 104; L.box = { x, y: top, w, h }; top += h + 8; }
+      else { lw = Math.round(w * 0.58); L.box = { x: x + lw + 12, y: top + 2, w: w - lw - 12, h: Math.min(bottom - top - 6, this.screen === 'world' ? 999 : 170) }; }
+    }
+    L.list = { x, y: top, w: lw, h: bottom - top };
+    const cols = inline && !P ? 2 : 1, cw = (lw - (cols - 1) * 8) / cols, shown = items.map((it, i) => ({ it, i })).filter(r => !r.it.accent && r.it.label !== 'cd ..');
+    let y = 0;
+    for (let k = 0; k < shown.length; k += cols) {
+      const group = shown.slice(k, k + cols).map((r, c) => {
+        const v = r.it.value ? r.it.value() : '', step = !!(r.it.left && r.it.right);
+        const desc = inline && r.it.desc ? UI.wrap(r.it.desc, cw - 24, 11) : [];
+        const stack = !step && !!v && (r.it.label.length + v.length + 3) * 14 * 0.602 > cw - 24;
+        return { ...r, v, step, desc, stack, x: x + c * (cw + 8), w: cw, h: Math.max(44, 26 + desc.length * 14 + (desc.length ? 6 : 0) + (stack ? 20 : 0)) };
+      });
+      const h = Math.max(...group.map(r => r.h));
+      for (const r of group) L.rows.push({ ...r, y, h });
+      y += h + 6;
+    }
+    if (this.screen === 'stats') y = 6 * 22 + 12 + Object.keys(TEAMS).length * 22;
+    L.contentH = y; L.maxScroll = Math.max(0, y - L.list.h);
+    return L;
+  },
+  updateMobile(items) {
+    let L = this.mobileLayout(items);
+    if (![...TOUCH.fingers.values()].some(f => !f.btn)) { this.my += this.fling; this.fling = Math.abs(this.fling) < 0.3 ? 0 : this.fling * 0.94; }
+    this.my = clamp(this.my, 0, L.maxScroll);
+    if (['ArrowUp', 'ArrowDown'].some(k => INPUT.wasPressed(k))) { const r = L.rows.find(r => r.i === this.sel); if (r) this.my = clamp(this.my, r.y + r.h - L.list.h, r.y); }   // external keyboard
+    const inside = (c, r) => r && c.x >= r.x && c.x < r.x + r.w && c.y >= r.y && c.y < r.y + r.h;
+    const tap = INPUT.clicks.find(c => c.button === 0);
+    if (!tap) return;
+    if (inside(tap, L.back)) { this.open(this.parentOf(this.screen)); return; }
+    if (inside(tap, L.cta)) { this.sel = L.cta.i; items[L.cta.i].act(); AUDIO.blip(1.4); return; }
+    if (!inside(tap, L.list)) return;
+    const r = L.rows.find(r => inside(tap, { ...r, y: r.y + L.list.y - this.my }));
+    if (!r) return;
+    this.sel = r.i; this.msg = null;
+    const fn = r.step ? (tap.x < r.x + r.w - this.stepW(r) / 2 ? (tap.x >= r.x + r.w - this.stepW(r) ? r.it.left : null) : r.it.right) : r.it.act;
+    if (fn) { fn(); AUDIO.blip(1.4); }
+  },
+  stepW(r) { return Math.min(250, r.w * 0.6); },   // width of the ‹ value › control
+  renderMobile(g) {
+    const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H, I = LAYOUT.inset, P = LAYOUT.portrait, green = '#7dffa8', items = this.items(), L = this.mobileLayout(items), F = L.list;
+    this.my = clamp(this.my, 0, L.maxScroll);
+    const box = (r, on, accent) => { g.fillStyle = accent ? 'rgba(255,210,63,0.16)' : on ? 'rgba(125,255,168,0.14)' : 'rgba(18,25,36,0.92)'; g.fillRect(r.x, r.y, r.w, r.h); g.strokeStyle = accent ? '#ffd23f' : on ? green : 'rgba(125,255,168,0.22)'; g.lineWidth = 1; g.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1); };
+    if (L.main) {
+      const size = P ? Math.min(17, L.w / 26) : 11, ly = P ? I.t + 60 : I.t + 20;
+      if (P) UI.fitText(g, '~$ ./postmortem.sh', L.x, I.t + 30, L.w - 60, { size: 13, color: '#6a7a8a' });
+      this.LOGO.forEach((l, i) => UI.text(g, l, L.x, ly + i * size, { size, color: green, shadow: false }));
+      const tag = `v${VERSION} · Produktion ist down. Niemand weiß, wer schuld ist.`;
+      if (P) UI.fitText(g, tag, L.x, ly + size * 3 + 6, L.w, { size: 11, min: 8, color: '#8a9aaa' });
+      else { const tx = L.x + 300; UI.wrap(tag, W - I.r - 56 - tx, 11).slice(0, 3).forEach((l, i) => UI.text(g, l, tx, I.t + 20 + i * 14, { size: 11, color: '#8a9aaa', shadow: false })); }
+    } else {
+      box(L.back); UI.text(g, '‹ cd ..', L.back.x + 10, L.back.y + 24, { size: 14, color: green, shadow: false, bold: true });
+      UI.fitText(g, '$ ' + (this.TITLES[this.screen] || this.screen), L.x + 96, L.back.y + 24, L.w - 96 - (L.cta && !P ? L.cta.w + 8 : 0), { size: 15, color: '#8a9aaa' });
+    }
+    if (L.cta) { box(L.cta, false, true); UI.fitText(g, items[L.cta.i].label, L.cta.x + L.cta.w / 2, L.cta.y + L.cta.h / 2 + 5, L.cta.w - 16, { size: 15, align: 'center', color: '#ffd23f', bold: true }); }
+    if (L.box) { if (this.screen === 'world') this.renderPreview(g, L.box); else this.renderShopPreview(g, L.box); }
+    g.save(); g.beginPath(); g.rect(F.x - 2, F.y, F.w + 4, F.h); g.clip();
+    if (this.screen === 'stats') this.renderStats(g, { x: F.x, y: F.y + 14 - this.my, w: F.w });
+    for (const r of L.rows) {
+      const y = F.y + r.y - this.my;
+      if (y > F.y + F.h || y + r.h < F.y) continue;
+      const pressed = [...TOUCH.fingers.values()].some(f => !f.btn && !f.moved && f.x >= r.x && f.x < r.x + r.w && f.y >= Math.max(y, F.y) && f.y < Math.min(y + r.h, F.y + F.h)), on = pressed || (!L.inline && r.i === this.sel);
+      box({ x: r.x, y, w: r.w, h: r.h }, on);
+      const mid = y + r.h / 2 + 5, first = r.desc.length || r.stack ? y + 19 : mid, vc = r.it.color || '#9fd8ff', label = r.it.label.trim();
+      if (r.step) {
+        const sw = this.stepW(r), sx = r.x + r.w - sw;
+        UI.fitText2(g, label, r.x + 10, mid, r.w - sw - 14, { size: 14, color: '#dfe6ec' });
+        g.fillStyle = 'rgba(125,255,168,0.10)'; g.fillRect(sx, y + 1, 40, r.h - 2); g.fillRect(r.x + r.w - 41, y + 1, 40, r.h - 2);
+        UI.text(g, '‹', sx + 20, mid + 2, { size: 22, align: 'center', color: green, bold: true, shadow: false }); UI.text(g, '›', r.x + r.w - 21, mid + 2, { size: 22, align: 'center', color: green, bold: true, shadow: false });
+        UI.fitText2(g, r.v, sx + sw / 2, mid, sw - 88, { size: 14, align: 'center', color: vc });
+        continue;
+      }
+      UI.fitText(g, label, r.x + 10, first, r.w - 20 - (r.v && !r.stack ? r.v.length * 14 * 0.602 + 10 : 0), { size: 14, color: '#dfe6ec', bold: L.main });
+      if (r.v) UI.fitText(g, r.v, r.stack ? r.x + 10 : r.x + r.w - 10, r.stack ? y + 38 : first, r.w - 20, { size: r.stack ? 13 : 14, align: r.stack ? 'left' : 'right', color: vc });
+      r.desc.forEach((l, i) => UI.text(g, l, r.x + 10, first + 16 + (r.stack ? 20 : 0) + i * 14, { size: 11, color: '#8a9aaa', shadow: false }));
+    }
+    g.restore();
+    if (L.maxScroll > 0) { g.fillStyle = 'rgba(125,255,168,0.35)'; g.fillRect(F.x + F.w + 4, F.y + F.h * this.my / L.contentH, 3, F.h * F.h / L.contentH); }
+    if (L.foot) {
+      const cur = items[this.sel], s = this.msg || (cur && !L.inline ? UI.touchText((cur.descFn ? cur.descFn() : cur.desc) || '') : '');
+      g.fillStyle = '#0c1118'; g.fillRect(0, L.foot.y, W, L.foot.h);
+      const size = UI.wrap(s, L.w, 11).length > 2 ? 9 : 11;
+      UI.wrap(s, L.w, size).slice(0, 2).forEach((l, i, a) => UI.text(g, l, L.x, L.foot.y + (a.length > 1 ? 13 : 20) + i * 13, { size, color: this.msg ? '#ffd23f' : '#8a9aaa', shadow: false }));
+    }
+  },
+
   render(g) {
     const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H;
     g.fillStyle = '#05070a'; g.fillRect(0, 0, W, H);
@@ -4274,11 +4645,11 @@ const MENUS = {
       const y = ((i * 22 + this.t * 0.3) % (H + 40)) - 20;
       g.fillStyle = 'rgba(60,255,140,0.05)'; g.fillText(BG_CODE[i % BG_CODE.length], 40 + (i * 37) % 300, y);
     }
+    if (LAYOUT.mobile) { this.renderMobile(g); return; }
     const green = '#7dffa8';
     UI.text(g, 'blame-game@prod-incident:~$ ./postmortem.sh', 120, 70, { size: 14, color: '#6a7a8a', shadow: false });
     // logo
-    const logo = ['█▀▄ █   ▄▀▄ █▄ ▄█ █▀▀   ▄▀▀ ▄▀▄ █▄ ▄█ █▀▀', '█▀▄ █   █▀█ █ ▀ █ █▀▀   █ ▄ █▀█ █ ▀ █ █▀▀', '▀▀  ▀▀▀ ▀ ▀ ▀   ▀ ▀▀▀    ▀▀ ▀ ▀ ▀   ▀ ▀▀▀'];
-    logo.forEach((l, i) => UI.text(g, l, 120, 110 + i * 18, { size: 18, color: green, shadow: false }));
+    this.LOGO.forEach((l, i) => UI.text(g, l, 120, 110 + i * 18, { size: 18, color: green, shadow: false }));
     UI.text(g, `v${VERSION} · Produktion ist down. Niemand weiß, wer schuld ist.`, 560, 146, { size: 13, color: '#8a9aaa', shadow: false });
 
     const items = this.items();
@@ -4305,10 +4676,10 @@ const MENUS = {
     g.fillStyle = '#0c1118'; g.fillRect(0, footY - 26, W, 86);
     if (this.msg) UI.text(g, this.msg, 120, footY, { size: 14, color: '#ffd23f', shadow: false });
     else if (cur && (cur.descFn || cur.desc)) UI.text(g, '# ' + (cur.descFn ? cur.descFn() : cur.desc), 120, footY, { size: 14, color: '#8a9aaa', shadow: false });
-    UI.text(g, TOUCH.active ? 'Tippen: wählen · links auf ‹ Wert › tippen: verringern, rechts: erhöhen · Ecke oben rechts: Vollbild' : '↑/↓ wählen · ←/→ ändern · Enter bestätigen · Backspace zurück · Esc: Boss-Taste', 120, footY + 28, { size: 12, color: '#4a5a6a', shadow: false });
+    UI.text(g, '↑/↓ wählen · ←/→ ändern · Enter bestätigen · Backspace zurück · Esc: Boss-Taste', 120, footY + 28, { size: 12, color: '#4a5a6a', shadow: false });
   },
 
-  renderStats(g) {
+  renderStats(g, box = null) {
     const st = (Storage.load().stats) || { matches: 0, wins: {}, rounds: 0, selfDmg: 0, devnull: 0 };
     const lines = [
       `matches gespielt ........ ${st.matches}`,
@@ -4318,6 +4689,11 @@ const MENUS = {
       `schnellster sieg ........ ${st.quickest ? st.quickest + ' Runde(n)' : '-'}`,
       'schuld erfolgreich abgewälzt (siege):',
     ];
+    if (box) {
+      lines.forEach((l, i) => UI.fitText(g, l, box.x, box.y + i * 22, box.w, { size: 13, color: '#b9c4cf' }));
+      Object.entries(TEAMS).forEach(([k, t], i) => UI.fitText(g, `${t.name.padEnd(14, ' ')} ${'█'.repeat(Math.min(12, st.wins[k] || 0))} ${st.wins[k] || 0}`, box.x, box.y + 6 * 22 + 6 + i * 22, box.w, { size: 13, color: t.color }));
+      return;
+    }
     lines.forEach((l, i) => UI.text(g, l, 120, 200 + i * 26, { size: 15, color: '#b9c4cf', shadow: false }));
     Object.entries(TEAMS).forEach(([k, t], i) => UI.text(g, `${t.name.padEnd(14, ' ')} ${'█'.repeat(Math.min(30, st.wins[k] || 0))} ${st.wins[k] || 0}`, 140 + (i % 2) * 520, 200 + 6 * 26 + Math.floor(i / 2) * 22, { size: 14, color: t.color, shadow: false }));
   },
@@ -4375,11 +4751,12 @@ const BOSS = {
     g.font = `13px ${F}`; g.textBaseline = 'middle'; g.textAlign = 'left';
     g.fillStyle = '#bcbec4'; g.fillText('billing-service  ›  src  ›  main  ›  BillingService.ts', 16, 15);
     // file tree
-    g.fillStyle = '#26282c'; g.fillRect(0, 30, 240, H - 30);
+    const TW = W < 700 ? 0 : 240;   // no file tree on narrow screens
+    g.fillStyle = '#26282c'; g.fillRect(0, 30, TW, H - 30);
     const tree = ['▾ billing-service', '  ▾ src', '    ▾ main', '      BillingService.ts', '      InvoiceRepository.ts', '      LegacyAdapter.java', '    ▸ test', '  ▸ build', '  build.gradle', '  README.md'];
-    tree.forEach((l, i) => { g.fillStyle = i === 3 ? '#3b4a6b' : 'transparent'; if (i === 3) g.fillRect(0, 44 + i * 22, 240, 22); g.fillStyle = '#bcbec4'; g.fillText(l, 12, 55 + i * 22); });
+    if (TW) tree.forEach((l, i) => { g.fillStyle = i === 3 ? '#3b4a6b' : 'transparent'; if (i === 3) g.fillRect(0, 44 + i * 22, 240, 22); g.fillStyle = '#bcbec4'; g.fillText(l, 12, 55 + i * 22); });
     // editor
-    const ed = { x: 250, y: 40 };
+    const ed = { x: TW + 10, y: 40 };
     this.CODE.forEach((l, i) => {
       g.fillStyle = '#5a5d63'; g.textAlign = 'right'; g.fillText(String(i + 1), ed.x + 26, ed.y + 10 + i * 19);
       g.textAlign = 'left';
@@ -4388,10 +4765,10 @@ const BOSS = {
     });
     if ((this.t >> 5) & 1) { g.fillStyle = '#ced0d6'; g.fillRect(ed.x + 44 + 7 * 34, ed.y + 1 + 12 * 19, 2, 17); }
     // terminal
-    const ty = H - 210;
-    g.fillStyle = '#2b2d30'; g.fillRect(240, ty, W - 240, 24); g.fillStyle = '#1b1c1f'; g.fillRect(240, ty + 24, W - 240, H - ty - 24);
-    g.fillStyle = '#bcbec4'; g.fillText('Terminal   Build   Problems', 256, ty + 12);
-    this.lines.forEach((l, i) => { g.fillStyle = l.includes('WARN') ? '#d6b656' : '#a9b7c6'; g.fillText(l, 256, ty + 42 + i * 18); });
+    const ty = H - Math.min(210, H * 0.42);
+    g.fillStyle = '#2b2d30'; g.fillRect(TW, ty, W - TW, 24); g.fillStyle = '#1b1c1f'; g.fillRect(TW, ty + 24, W - TW, H - ty - 24);
+    g.fillStyle = '#bcbec4'; g.fillText('Terminal   Build   Problems', TW + 16, ty + 12);
+    this.lines.forEach((l, i) => { g.fillStyle = l.includes('WARN') ? '#d6b656' : '#a9b7c6'; g.fillText(l, TW + 16, ty + 42 + i * 18); });
     g.fillStyle = '#2b2d30'; g.fillRect(0, H - 22, W, 22);
     g.fillStyle = '#8c8f94'; g.fillText(`Building... ${Math.min(99, Math.round(this.n / 8.73))}%   UTF-8   LF   TypeScript   main`, 12, H - 11);
     g.textBaseline = 'alphabetic';
@@ -4497,7 +4874,7 @@ const GAME = {
     if (this.mission && this.mission.setup) this.mission.setup(this);
     this.turnTeam = Math.floor(rnd() * this.teams.length) - 1;
     this.nextTurn(true);
-    CAMERA.snapTo(this.active.x, this.active.y);
+    CAMERA.snapTo(this.active.x, this.active.y); UI.reportScroll = 0;
   },
 
   // free surface spot away from devs and props
@@ -4580,7 +4957,7 @@ const GAME = {
       const cs = this.crateSpot(); this.props.push(new Crate(cs.x, cs.y, type));
       this.banner(pick(QUIPS.crate), '#9fd8ff');
     }
-    CAMERA.follow();
+    CAMERA.reset(); TOUCH.target = null;
     this.announce = { text: `git checkout turn/${tm.key}`, sub: `Switched to branch 'turn/${tm.key}' – ${dev.name} ist dran`, t: 0, ticks: 200 };
     AUDIO.turnJingle();
     if (AI.onTurnStart) AI.onTurnStart(this, tm, dev);
@@ -4617,7 +4994,7 @@ const GAME = {
     d.stats.shots++;
     if (w.utility) return;
     if (tm.invisible && !w.endsTurn) { tm.invisible = false; GAME.banner(`Team ${tm.def.name} ist wieder auf Sendung.`, '#9aa6b2'); }   // passing the turn (Meeting) keeps the camera off
-    this.shotsFired++; tm.lockedWeapon = w.key;
+    this.shotsFired++; tm.lockedWeapon = w.key; if (!tm.ai) TOUCH.hintDone = true;
     CAMERA.follow();
     if (w.endsTurn) { this.endTurn(); return; }
     if (this.shotsFired < (w.shots || 1) && this.ammoOf(tm, w) > 0) return;   // no ammo left for the second shot: the turn goes on
@@ -4845,14 +5222,14 @@ const GAME = {
       jump: I.wasPressed('Enter') || I.wasPressed('NumpadEnter'), flip: I.wasPressed('Backspace'),
       fireDown: I.isDown('Space'), firePressed: I.wasPressed('Space'),
       fuse, menu: I.wasPressed('Tab') || I.clicks.some(c => c.button === 2),
-      screenClick: clickL, click: clickL ? { x: clickL.x + CAMERA.x, y: clickL.y + CAMERA.y } : null,
+      screenClick: clickL, click: clickL ? clickL.world || CAMERA.toWorld(clickL.x, clickL.y) : null,
     };
   },
 
   selectWeapon(key) {
     const tm = this.activeTeam(), w = WEAPONS[key];
     if (!w || this.ammoOf(tm, w) <= 0) { AUDIO.blip(0.4); return false; }
-    tm.weapon = key; this.menuOpen = false; AUDIO.blip(1.4);
+    tm.weapon = key; this.menuOpen = false; AUDIO.blip(1.4); UI.weaponHint = { key, until: this.tick + 300 };
     return true;
   },
 
@@ -5033,12 +5410,15 @@ const GAME = {
 
 /* ---------------- rendering ---------------- */
 function drawBackground(g) {
-  const T = GAME.theme, W = CONFIG.VIEW_W, H = CONFIG.VIEW_H;
+  // layers are designed for a 720 units high view; other views (phones) are scaled to that. Centered on the camera, so zooming doesn't shift them.
+  const T = GAME.theme, k = CONFIG.VIEW_H / 720, W = CONFIG.VIEW_W / k, H = 720;
+  if (k !== 1) { g.save(); g.scale(k, k); }
   const grad = g.createLinearGradient(0, 0, 0, H);
   grad.addColorStop(0, T.wallTop); grad.addColorStop(1, T.wallBottom);
   g.fillStyle = grad; g.fillRect(0, 0, W, H);
-  const cx = CAMERA.x + CAMERA.sx, cy = CAMERA.y + CAMERA.sy;
+  const cx = CAMERA.x + CAMERA.sx + (CAMERA.vw - W) / 2, cy = CAMERA.y + CAMERA.sy + (CAMERA.vh - H) / 2;
   (BACKGROUNDS[GAME.themeKey] || BACKGROUNDS.office)(g, cx, cy, T, W, H);
+  if (k !== 1) g.restore();
 }
 
 // repeat a layer horizontally with parallax p and period per; fn(x, index)
@@ -5164,8 +5544,8 @@ const BACKGROUNDS = {
 };
 
 function drawDevNull(g, t) {
-  const y0 = t.devnullY, x0 = Math.floor(CAMERA.x) - 20, x1 = x0 + CONFIG.VIEW_W + 40;
-  g.fillStyle = '#020403'; g.fillRect(x0, y0, x1 - x0, t.h - y0 + 400);
+  const y0 = t.devnullY, x0 = Math.floor(CAMERA.x) - 20, x1 = x0 + Math.ceil(CAMERA.vw) + 40, bits = CAMERA.z < 0.5 ? 36 : 18;   // fewer glyphs when zoomed out
+  g.fillStyle = '#020403'; g.fillRect(x0, y0, x1 - x0, Math.max(t.h - y0 + 400, CAMERA.y + CAMERA.vh - y0 + 40));
   // animated edge
   g.fillStyle = '#1aff6a';
   for (let x = x0 - (x0 % 4); x < x1; x += 4) {
@@ -5174,7 +5554,7 @@ function drawDevNull(g, t) {
   }
   // falling bits
   g.font = `12px ${CONFIG.FONT_MONO}`; g.textAlign = 'left'; g.textBaseline = 'top';
-  for (let x = x0 - (x0 % 18); x < x1; x += 18) {
+  for (let x = x0 - (x0 % bits); x < x1; x += bits) {
     for (let k = 0; k < 4; k++) {
       const yy = y0 + 10 + ((hash2(x, k, 1) * 200 + GAME.tick * (0.3 + hash2(x, k, 2) * 0.5)) % (t.h - y0 + 60));
       g.fillStyle = `rgba(40,255,120,${0.15 + hash2(x, k, 3) * 0.3})`;
@@ -5186,16 +5566,17 @@ function drawDevNull(g, t) {
 }
 
 function render() {
-  const g = ctx, t = GAME.terrain, W = CONFIG.VIEW_W, H = CONFIG.VIEW_H;
+  const g = ctx, t = GAME.terrain, z = CAMERA.z, res = z * LAYOUT.PX;
   drawBackground(g);
-  const cx = Math.round(CAMERA.x + CAMERA.sx), cy = Math.round(CAMERA.y + CAMERA.sy);
+  // camera position on whole canvas pixels
+  const cx = Math.round((CAMERA.x + CAMERA.sx) * res) / res, cy = Math.round((CAMERA.y + CAMERA.sy) * res) / res;
+  g.save(); g.scale(z, z); g.translate(-cx, -cy);
 
   // terrain (only the visible part of the offscreen canvas)
-  const sx = clamp(cx, 0, t.w), sy = clamp(cy, 0, t.h);
-  const sw = Math.min(W - (sx - cx), t.w - sx), sh = Math.min(H - (sy - cy), t.h - sy);
-  if (sw > 0 && sh > 0) g.drawImage(t.canvas, sx, sy, sw, sh, sx - cx, sy - cy, sw, sh);
+  const sx = clamp(Math.floor(cx), 0, t.w), sy = clamp(Math.floor(cy), 0, t.h);
+  const sw = Math.min(Math.ceil(cx + CAMERA.vw) + 1, t.w) - sx, sh = Math.min(Math.ceil(cy + CAMERA.vh) + 1, t.h) - sy;
+  if (sw > 0 && sh > 0) { g.imageSmoothingEnabled = res < 1; g.drawImage(t.canvas, sx, sy, sw, sh, sx, sy, sw, sh); g.imageSmoothingEnabled = false; }
 
-  g.save(); g.translate(-cx, -cy);
   const active = GAME.activeDev();
   for (const p of GAME.props) p.draw(g);
   if (GAME.mode && GAME.mode.draw) GAME.mode.draw(g, GAME);
@@ -5221,7 +5602,7 @@ function render() {
   g.globalAlpha = 1;
   drawDevNull(g, t);
   for (const d of GAME.devs) if (!GAME.hidden(d)) UI.drawDevOverlay(g, d, d === active);
-  for (const f of GAME.floaters) UI.text(g, f.text, f.x, f.y, { size: f.size, color: f.color, align: 'center', bold: true });
+  for (const f of GAME.floaters) UI.text(g, f.text, f.x, f.y, { size: f.size * CAMERA.labelScale(), color: f.color, align: 'center', bold: true });
   UI.drawTargeting(g);
   g.restore();
 
@@ -5232,9 +5613,10 @@ function render() {
    MAIN LOOP  (fixed 60 Hz physics, rAF rendering)
    ===================================================================== */
 function fitCanvas() {
-  const s = Math.min(window.innerWidth / CONFIG.VIEW_W, window.innerHeight / CONFIG.VIEW_H);
-  canvas.style.width = Math.floor(CONFIG.VIEW_W * s) + 'px';
-  canvas.style.height = Math.floor(CONFIG.VIEW_H * s) + 'px';
+  const c = GAME.terrain ? CAMERA.toWorld(CONFIG.VIEW_W / 2, CONFIG.VIEW_H / 2) : null, wasMobile = LAYOUT.mobile;
+  LAYOUT.apply();
+  if (LAYOUT.mobile && !wasMobile) CAMERA.reset();
+  if (c) { CAMERA.x = c.x - CAMERA.vw / 2; CAMERA.y = c.y - CAMERA.vh / 2; CAMERA.clampPos(); }   // keep the view centered when the phone is turned
 }
 window.addEventListener('resize', fitCanvas);
 window.addEventListener('orientationchange', () => setTimeout(fitCanvas, 200));
@@ -5283,7 +5665,7 @@ function frame(now) {
   if (MODES[params.get('mode')]) MENUS.startMode(params.get('mode'), seed);
   else if (params.has('play')) MENUS.launch(match, seed); else APP.screen = 'menu';
   canvas.focus();
-  window.BlameGame = { WORLDGEN, MUSIC, ICONS, TOUCH, APP, MENUS, BOSS, SETTINGS, GAME, CONFIG, WEAPONS, TEAMS, THEMES, QUIPS, CAMERA, INPUT, AI, AI_LEVELS, Projectile, Mine, Barrel, Crate };  // debug handle
+  window.BlameGame = { WORLDGEN, MUSIC, ICONS, TOUCH, LAYOUT, APP, MENUS, BOSS, SETTINGS, GAME, CONFIG, WEAPONS, TEAMS, THEMES, QUIPS, CAMERA, INPUT, AI, AI_LEVELS, Projectile, Mine, Barrel, Crate };  // debug handle
   requestAnimationFrame(frame);
 })();
 </script>
